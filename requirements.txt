@@ -44,6 +44,7 @@ packaging==25.0
 parso==0.8.6
 pexpect==4.9.0
 pillow==12.1.0
+playwright==1.65.3
 prompt_toolkit==3.0.52
 propcache==0.4.1
 ptyprocess==0.7.0
@@ -62,6 +63,7 @@ stack-data==0.6.3
 tenacity>=9,<10
 trafilatura==2.3.1
 traitlets==5.14.3
+tdjson==1.8.72
 typing-inspection==0.4.2
 typing_extensions==4.15.0
 tzlocal==5.3.1

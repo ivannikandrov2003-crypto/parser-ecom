@@ -113,3 +113,103 @@ for (const button of document.querySelectorAll("[data-copy]")) {
         }, 2200);
     });
 }
+
+const commentTime = new Intl.DateTimeFormat("ru-RU", {
+    dateStyle: "medium",
+    timeStyle: "short",
+    timeZone: "Europe/Moscow",
+});
+
+for (const toggle of document.querySelectorAll("[data-comments-toggle]")) {
+    const panel = document.getElementById(toggle.getAttribute("aria-controls"));
+    const form = panel.querySelector("form");
+    const body = form.elements.body;
+    const send = form.querySelector("button");
+    const status = panel.querySelector("[data-comment-status]");
+    const list = panel.querySelector("[data-comment-list]");
+    const more = panel.querySelector("[data-comments-more]");
+    const displayed = new Set();
+    let loaded = false;
+    let loading = false;
+    let nextBefore = null;
+
+    function showComment(comment, newest = false) {
+        if (displayed.has(comment.id)) return;
+        displayed.add(comment.id);
+
+        const item = document.createElement("li");
+        const date = document.createElement("time");
+        date.dateTime = comment.created_at;
+        date.textContent = `${commentTime.format(new Date(comment.created_at))} МСК`;
+        const text = document.createElement("p");
+        text.textContent = comment.body;
+        item.append(date, text);
+        if (newest) list.prepend(item);
+        else list.append(item);
+    }
+
+    async function loadComments(before = null) {
+        if (loading) return;
+        loading = true;
+        more.disabled = true;
+        status.textContent = "Загружаем комментарии…";
+        const url = new URL(panel.dataset.comments, window.location.href);
+        if (before) url.searchParams.set("before", before);
+        try {
+            const response = await fetch(url);
+            if (!response.ok) throw new Error();
+            const page = await response.json();
+            for (const comment of page.comments) showComment(comment);
+            nextBefore = page.next_before;
+            more.hidden = !nextBefore;
+            loaded = true;
+            status.textContent = displayed.size ? "" : "Комментариев пока нет.";
+        } catch {
+            status.textContent = "Не удалось загрузить комментарии.";
+        } finally {
+            loading = false;
+            more.disabled = false;
+        }
+    }
+
+    toggle.addEventListener("click", () => {
+        panel.hidden = !panel.hidden;
+        toggle.setAttribute("aria-expanded", String(!panel.hidden));
+        if (panel.hidden) return;
+        body.focus({ preventScroll: true });
+        if (!loaded) loadComments();
+    });
+
+    more.addEventListener("click", () => loadComments(nextBefore));
+
+    form.addEventListener("submit", async event => {
+        event.preventDefault();
+        if (send.disabled) return;
+        const message = body.value.trim();
+        if (!message) {
+            status.textContent = "Напишите комментарий.";
+            body.focus();
+            return;
+        }
+
+        send.disabled = true;
+        body.readOnly = true;
+        status.textContent = "Отправляем комментарий…";
+        try {
+            const response = await fetch(panel.dataset.comments, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ body: message }),
+            });
+            if (!response.ok) throw new Error();
+            showComment(await response.json(), true);
+            form.reset();
+            status.textContent = "Комментарий добавлен.";
+        } catch {
+            status.textContent = "Не удалось отправить комментарий. Попробуйте ещё раз.";
+        } finally {
+            body.readOnly = false;
+            send.disabled = false;
+        }
+    });
+}

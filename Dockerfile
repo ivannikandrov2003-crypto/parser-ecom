@@ -4,6 +4,7 @@ FROM ${APP_PYTHON_IMAGE}
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     GIGACHAT_CA_BUNDLE=/opt/parser-ecom/gigachat-ca.pem \
+    PLAYWRIGHT_BROWSERS_PATH=/ms-playwright \
     PIPELINE_LOCK_PATH=/tmp/parser-ecom-refresh.lock
 
 WORKDIR /opt/parser-ecom
@@ -14,7 +15,11 @@ RUN python -m pip install --no-cache-dir --disable-pip-version-check -r requirem
 COPY docker/russian-trusted-root-ca.crt ./
 RUN (cat "$(python -m certifi)" && printf '\n' && cat russian-trusted-root-ca.crt) > "$GIGACHAT_CA_BUNDLE"
 
-RUN apt-get update && apt-get install -y --no-install-recommends curl && rm -rf /var/lib/apt/lists/*
+RUN apt-get update && apt-get install -y --no-install-recommends curl \
+    && python -m playwright install --with-deps chromium \
+    && rm -rf /var/lib/apt/lists/* \
+    && install -d -m 0700 -o 10001 -g 10001 /var/lib/parser-ecom/tdlib \
+    && install -m 0600 -o 10001 -g 10001 /dev/null /var/lib/parser-ecom/tdlib/.keep
 
 COPY app/ ./app/
 COPY bot.py config.py parser.py ./

@@ -8,13 +8,13 @@ from urllib.parse import urldefrag
 
 from psycopg import Error
 from psycopg.types.json import Jsonb
-from trafilatura import extract
 
-from config import LOG_LEVEL, REFRESH_INTERVAL_MINUTES, RSS_EXCERPT_SOURCES, SOURCES
-from parser import FetchError, fetch_page, get_source_updates
+from config import LOG_LEVEL, REFRESH_INTERVAL_MINUTES
+from parser import FetchError
 
 from .database import COLLECTION_LOCK, connect_async, try_lock_async
 from .footnotes import extract_footnotes
+from .source_input import prepare_article, read_source, source_routes
 
 logger = logging.getLogger(__name__)
 
@@ -30,8 +30,9 @@ class CollectionResult:
     deferred_sources: int = 0
 
 
-async def collect_source(db, source, feed, now):
+async def collect_route(db, source, route, now):
     result = CollectionResult()
+    feed = route.url
     cutoff = now - timedelta(hours=24)
     cooldown = await db.execute(
         "SELECT retry_at FROM rss_retry_after WHERE source_url = %s AND retry_at > now()",
@@ -44,7 +45,7 @@ async def collect_source(db, source, feed, now):
         return result
 
     try:
-        entries = await asyncio.to_thread(get_source_updates, source, feed, filter_titles=False)
+        entries = await asyncio.to_thread(read_source, source, route, cutoff)
     except FetchError as error:
         if error.retry_at is not None:
             await db.execute(
@@ -55,11 +56,14 @@ async def collect_source(db, source, feed, now):
                 (feed, error.retry_at),
             )
         result.failed_sources = 1
-        logger.warning("Не удалось прочитать источник %s: %s", source, error)
+        logger.warning("Не удалось прочитать %s через %s: %s", source, route.method, error)
         return result
 
     for entry in entries:
-        if entry.published_at is None or not cutoff <= entry.published_at <= now:
+        if entry.published_at is None and route.method not in {"html", "playwright"}:
+            result.skipped_date += 1
+            continue
+        if entry.published_at is not None and not cutoff <= entry.published_at <= now:
             result.skipped_date += 1
             continue
         url = urldefrag(entry.url).url
@@ -67,33 +71,28 @@ async def collect_source(db, source, feed, now):
         if await existing.fetchone():
             result.duplicates += 1
             continue
-        is_feed_excerpt = False
-        html = b""
         try:
-            page = await asyncio.to_thread(fetch_page, url)
-            text = await asyncio.to_thread(extract, page.content, url=page.url or url, include_comments=False)
-            if not text or not text.strip():
-                raise FetchError("Не удалось извлечь текст статьи")
-            html = page.content
+            article = await asyncio.to_thread(prepare_article, entry, render=route.method == "playwright")
         except FetchError as error:
-            if source not in RSS_EXCERPT_SOURCES or not entry.excerpt or entry.excerpt.casefold() == entry.title.casefold():
-                result.failed_articles += 1
-                logger.warning("Не удалось собрать %s: %s", url, error)
-                continue
-            text = entry.excerpt
-            is_feed_excerpt = True
-            logger.info("Используем анонс RSS для %s: %s", url, error)
-        notes = await asyncio.to_thread(extract_footnotes, text, entry.title, html)
+            result.failed_articles += 1
+            logger.warning("Не удалось собрать %s: %s", url, error)
+            continue
+        if article.published_at is None or not cutoff <= article.published_at <= now:
+            result.skipped_date += 1
+            continue
+        if article.is_excerpt:
+            logger.info("Используем анонс RSS для %s", url)
+        notes = await asyncio.to_thread(extract_footnotes, article.text, entry.title, article.html)
         inserted = await db.execute(
             """
             INSERT INTO raw_news (header, text, source, source_name, published_at, is_feed_excerpt, source_footnotes)
             VALUES (%s, %s, %s, %s, %s, %s, %s) ON CONFLICT (source) DO NOTHING
             """,
-            (entry.title, text.strip(), url, entry.source, entry.published_at, is_feed_excerpt, Jsonb(notes)),
+            (entry.title, article.text, url, entry.source, article.published_at, article.is_excerpt, Jsonb(notes)),
         )
         if inserted.rowcount:
             result.collected += 1
-            if is_feed_excerpt:
+            if article.is_excerpt:
                 result.collected_excerpts += 1
         else:
             result.duplicates += 1
@@ -102,16 +101,35 @@ async def collect_source(db, source, feed, now):
     return result
 
 
-async def collect(db):
+async def collect_source(db, source, routes, now):
+    results = []
+    for route in routes:
+        result = await collect_route(db, source, route, now)
+        results.append(result)
+        if result.collected or result.duplicates:
+            break
+    return CollectionResult(
+        collected=sum(result.collected for result in results),
+        collected_excerpts=sum(result.collected_excerpts for result in results),
+        duplicates=sum(result.duplicates for result in results),
+        skipped_date=sum(result.skipped_date for result in results),
+        failed_articles=sum(result.failed_articles for result in results),
+        failed_sources=int(all(result.failed_sources for result in results)),
+        deferred_sources=int(all(result.deferred_sources or result.failed_sources for result in results)
+                             and any(result.deferred_sources for result in results)),
+    )
+
+
+async def collect(db, sources):
     now = datetime.now(timezone.utc)
     slots = asyncio.Semaphore(4)
 
-    async def collect_with_slot(source, feed):
+    async def collect_with_slot(source, routes):
         async with slots:
-            return await collect_source(db, source, feed, now)
+            return await collect_source(db, source, routes, now)
 
     results = await asyncio.gather(
-        *(collect_with_slot(source, feed) for source, feed in SOURCES.items()),
+        *(collect_with_slot(source, routes) for source, routes in sources.items()),
         return_exceptions=True,
     )
     for result in results:
@@ -145,8 +163,9 @@ async def run_once(*, force=False):
         await db.execute(
             "UPDATE collection_job SET state = 'running', started_at = now(), result = NULL WHERE id = 1"
         )
-        result = await collect(db)
-        failed = bool(SOURCES) and result.failed_sources == len(SOURCES)
+        sources = source_routes()
+        result = await collect(db, sources)
+        failed = bool(sources) and result.failed_sources == len(sources)
         await db.execute(
             "UPDATE collection_job SET state = %s, finished_at = now(), result = %s WHERE id = 1",
             ("failed" if failed else "done", Jsonb(asdict(result))),

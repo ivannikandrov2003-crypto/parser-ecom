@@ -27,9 +27,7 @@ TELEGRAM_CONFIGURED = bool(TELEGRAM_CHANNEL_ID and (
     TELEGRAM_BOT_TOKEN or os.getenv("TELEGRAM_TOKEN_CONFIGURED") == "true"
 ))
 TELEGRAM_CHANNEL_NAME = os.getenv("TELEGRAM_CHANNEL_NAME", "").strip() or "Новости e-commerce"
-TELEGRAM_CHANNEL_USERNAME = os.getenv("TELEGRAM_CHANNEL_USERNAME", "").strip().removeprefix("@")
-if not TELEGRAM_CHANNEL_USERNAME and TELEGRAM_CHANNEL_ID.startswith("@"):
-    TELEGRAM_CHANNEL_USERNAME = TELEGRAM_CHANNEL_ID[1:]
+TELEGRAM_CHANNEL_USERNAME = os.getenv("TELEGRAM_CHANNEL_USERNAME", "").strip().removeprefix("@") or "hikollegi_lite"
 TELEGRAM_CHANNEL_URL = (
     f"https://t.me/{TELEGRAM_CHANNEL_USERNAME}"
     if fullmatch(r"[a-zA-Z0-9_]{1,32}", TELEGRAM_CHANNEL_USERNAME) else None
@@ -56,10 +54,90 @@ SOURCES = {
     "Известия": "https://iz.ru/xml/rss/news.xml",
     "Retail.ru": "https://www.retail.ru/rss/news/",
     "CNews": "https://www.cnews.ru/inc/rss/news.xml",
+    "Яндекс": "https://ir.yandex.ru/press-releases/news.rss",
+    "X5": "https://x5.ru/ru/feed/?post_type=news",
+    "Data Insight": "https://datainsight.ru/rss.xml",
+    "Retailer.ru": "https://retailer.ru/feed/",
+    "Российская газета": "https://rg.ru/xml/index.xml",
+    "Постмаркетинг": "https://pstmrk.ru/bitrix/rss.php",
+    "Т–Ж": "https://t-j.ru/feed/",
+    "New Retail": "https://new-retail.ru/rss/index_all.php",
+    "E-Pepper": "https://e-pepper.ru/blogs/news.rss",
 }
 
-RSS_EXCERPT_SOURCES = {"ТАСС", "Известия"}
+RSS_EXCERPT_SOURCES = {"ТАСС", "Известия", "Постмаркетинг", "Т–Ж", "New Retail", "E-Pepper"}
 RSS_STANDARD_HTTP_SOURCES = {"Известия"}
+
+# ---------- ПУБЛИЧНЫЕ НОВОСТНЫЕ РАЗДЕЛЫ ----------
+# Шаблон применяется к пути ссылки внутри раздела.
+HTML_SOURCES = {
+    "Sostav": ("https://www.sostav.ru/", r"^/publication/[^/]+\.html$"),
+    "X5": ("https://www.x5.ru/ru/press-center/press-releases/", r"^/ru/news/[^/]+/?$"),
+    "Retailer.ru": ("https://retailer.ru/", r"^/(?:[^/]+-){2,}[^/]+/?$"),
+    "Российская газета": ("https://rg.ru/", r"^/20\d{2}/\d{2}/\d{2}/[^/]+\.html$"),
+    "РБК": ("https://www.rbc.ru/short_news", r"^/[^/]+/\d{2}/\d{2}/20\d{2}/[^/]+/?$"),
+    "Forbes": ("https://www.forbes.ru/", r"^/[^/]+/\d{5,}-[^/]+/?$"),
+    "Т–Ж": ("https://t-j.ru/news/", r"^/news/[^/]+/?$"),
+    "Постмаркетинг": ("https://pstmrk.ru/", r"^/(?:news|articles|posts|post|material)/[^/]+/?$"),
+    "Лента": (
+        "https://www.lentagroup.ru/ru/media/news-and-press-releases/",
+        r"^/ru/media/news-and-press-releases/[^/]+/?$",
+    ),
+    "Ozon": ("https://corp.ozon.ru/media", r"^/media/(?:news/)?[^/]+/?$"),
+    "ВинЛаб": (
+        "https://corp.winelab.ru/ru/press-center/news-and-press-releases/",
+        r"^/ru/press-center/news-and-press-releases/[^/]+/?$",
+    ),
+    "Красное & Белое": (
+        "https://krasnoeibeloe.ru/press-center/media-publications/",
+        r"^/press-center/media-publications/[^/]+/?$",
+    ),
+    "Т-Банк": ("https://www.tbank.ru/about/news/", r"^/about/news/\d{8}-[^/]+/?$"),
+    "Альфа-Банк": ("https://alfabank.ru/news/t/release/", r"^/news/t/release/[^/]+/?$"),
+    "Сбер": ("https://www.sberbank.ru/ru/sberpress/all", r"^/(?:retail/)?ru/sberpress/[^/]+/article/?$"),
+    "ВТБ": ("https://www.vtb.ru/about/press/", r"^/about/press/(?:press-releases|news)/[^/]+/?$"),
+    "Магнит": (
+        "https://www.magnit.com/ru/media/press-releases/",
+        r"^/ru/media/press-releases/[^/]+/?$",
+    ),
+    "Metro": ("https://metro-cc.ru/about/press", r"^/about/(?:press|news)/(?:press-releases/)?[^/]+/?$"),
+    "New Retail": ("https://new-retail.ru/novosti/", r"^/novosti/[^/]+/[^/]+/?$"),
+    "E-Pepper": ("https://e-pepper.ru/blogs/news", r"^/blogs/news/[^/]+/?$"),
+    "Авито": ("https://www.avito.ru/company/press", r"^/company/press/(?:news/)?[^/]+/?$"),
+    "М.Видео": (
+        "https://www.mvideoeldorado.ru/ru/press-center/press-releases",
+        r"^/ru/(?:press-centr/press-relizy/detail|press-center/press-releases)/[^/]+/?$",
+    ),
+}
+
+PLAYWRIGHT_SOURCES = {
+    "Forbes", "Т–Ж", "Лента", "ВинЛаб", "Т-Банк", "Альфа-Банк", "Сбер", "ВТБ", "Магнит", "Metro", "М.Видео",
+}
+
+# ---------- ПУБЛИЧНЫЕ TELEGRAM-КАНАЛЫ ----------
+TELEGRAM_INPUT_CHANNELS = {
+    "Sostav": "sostav",
+    "X5": "x5news",
+    "Retailer.ru": "retailer_news",
+    "Российская газета": "rgrunews",
+    "Shopper’s": "newspotreb",
+    "RWB": "rwb_press_service",
+    "ВкусВилл": "news_vkusvill",
+    "Постмаркетинг": "pstmarketing",
+    "New Retail": "NewRetail",
+    "E-Pepper": "e_pepper",
+    "Авито": "AvitoLive",
+    "Ozon": "ozonhq",
+    "РБК": "rbc_news",
+    "Forbes": "Forbesrussia",
+    "Лента": "lenta_group",
+    "ВинЛаб": "winelab_ru",
+    "Т-Банк": "tbank",
+    "Альфа-Банк": "AlfaBank",
+    "Сбер": "sberbank",
+    "ВТБ": "bankvtb",
+    "Metro": "metroccrus",
+}
 
 # ---------- ТЕМАТИКА E-COMMERCE ----------
 ECOM_TOPIC_KEYWORDS = [

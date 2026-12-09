@@ -81,6 +81,11 @@ services:
       PGUSER: news_parser
       PGPASSWORD: ${NEWS_PARSER_PASSWORD:-local-parser}
       REFRESH_INTERVAL_MINUTES: ${REFRESH_INTERVAL_MINUTES:-30}
+      TDLIB_API_ID: ${TDLIB_API_ID:-}
+      TDLIB_API_HASH: ${TDLIB_API_HASH:-}
+      TDLIB_SESSION_DIR: /var/lib/parser-ecom/tdlib
+    volumes:
+      - tdlib-session:/var/lib/parser-ecom/tdlib
 
   ai:
     <<: *app-image
@@ -165,5 +170,6 @@ services:
       retries: 12
 
 volumes:
+  tdlib-session:
   postgres-data:
   elasticsearch-data:

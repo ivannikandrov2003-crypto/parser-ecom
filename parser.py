@@ -21,21 +21,23 @@ logger = logging.getLogger(__name__)
 
 @dataclass(frozen=True)
 class FeedArticle:
-    """Публикация из ленты."""
+    """Публикация из входного источника."""
 
     source: str
     title: str
     url: str
     published_at: datetime | None
     excerpt: str = ""
+    body: str = ""
 
 
 class FetchError(RuntimeError):
     """Ошибка загрузки страницы или чтения ленты."""
 
-    def __init__(self, message: str, *, retry_at: datetime | None = None):
+    def __init__(self, message: str, *, retry_at: datetime | None = None, status: int | None = None):
         super().__init__(message)
         self.retry_at = retry_at
+        self.status = status
 
 
 @dataclass(frozen=True)
@@ -81,7 +83,7 @@ def _check_status(status: int, url: str, retry_after: str | None):
             pass
         if retry_at is None:
             retry_at = now + timedelta(minutes=30)
-    raise FetchError(f"HTTP {status} при загрузке {url}", retry_at=retry_at)
+    raise FetchError(f"HTTP {status} при загрузке {url}", retry_at=retry_at, status=status)
 
 
 def _fetch_standard_rss(url: str) -> FeedResponse:
@@ -151,21 +153,25 @@ def _article_url(item: Tag, feed_url: str) -> str | None:
     return None
 
 
-def _publication_date(item: Tag) -> datetime | None:
-    for name in ("pubDate", "published", "date"):
-        value = _text(item, name)
-        if not value:
-            continue
+def parse_date(value: str, default_timezone=timezone.utc) -> datetime | None:
+    if not value:
+        return None
+    try:
+        date = datetime.fromisoformat(value.strip().replace("Z", "+00:00"))
+    except ValueError:
         try:
-            date = datetime.fromisoformat(value.replace("Z", "+00:00"))
-        except ValueError:
-            try:
-                date = parsedate_to_datetime(value)
-            except (ValueError, OverflowError):
-                continue
-        if date.tzinfo is None:
-            date = date.replace(tzinfo=timezone.utc)
-        return date.astimezone(timezone.utc)
+            date = parsedate_to_datetime(value)
+        except (ValueError, OverflowError):
+            return None
+    if date.tzinfo is None:
+        date = date.replace(tzinfo=default_timezone)
+    return date.astimezone(timezone.utc)
+
+
+def _publication_date(item: Tag) -> datetime | None:
+    for name in ("pubDate", "published", "date", "updated"):
+        if date := parse_date(_text(item, name)):
+            return date
     return None
 
 

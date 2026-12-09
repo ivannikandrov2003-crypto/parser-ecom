@@ -145,10 +145,37 @@ a { color: inherit; }
 
 .button--copy {
     min-width: 8rem;
+}
+
+.news-card__actions .button, .news-card__comments .button {
     min-height: 2.5rem;
     padding: 0.4rem 0.75rem;
     font-size: 0.875rem;
 }
+
+.news-card__comments {
+    width: 100%;
+    margin-top: 1rem;
+    padding-top: 1rem;
+    border-top: 1px solid var(--line);
+}
+
+.comment-form label { display: block; font-weight: 650; }
+.comment-form textarea {
+    display: block;
+    width: 100%;
+    margin-block: 0.45rem 0.65rem;
+    padding: 0.65rem;
+    border: 1px solid var(--line);
+    border-radius: 0.4rem;
+    font: inherit;
+    resize: vertical;
+}
+.comment-status, .comment-list time { color: #53625c; font-size: 0.875rem; }
+.comment-status:empty, .comment-list:empty { display: none; }
+.comment-list { list-style: none; padding: 0; margin: 0.75rem 0; }
+.comment-list li { padding-block: 0.65rem; border-top: 1px solid var(--line); }
+.comment-list p { margin: 0.3rem 0 0; white-space: pre-wrap; line-height: 1.5; }
 
 .copy-dialog {
     width: min(calc(100% - 2rem), 34rem);

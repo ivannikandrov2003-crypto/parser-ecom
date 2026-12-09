@@ -12,6 +12,7 @@ MOSCOW = ZoneInfo("Europe/Moscow")
 class NewsCard(BaseModel):
     """Поля статьи, которые выводятся в ленте."""
 
+    id: int
     url: AnyHttpUrl
     title: str
     source: str

@@ -10,7 +10,8 @@ from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse, Response
 from fastapi.templating import Jinja2Templates
 from psycopg import Error
-from pydantic import AnyHttpUrl, AwareDatetime, BaseModel, Field
+from psycopg.errors import ForeignKeyViolation
+from pydantic import AnyHttpUrl, AwareDatetime, BaseModel, Field, StringConstraints
 
 from config import TELEGRAM_CHANNEL_NAME, TELEGRAM_CHANNEL_URL, TELEGRAM_CONFIGURED
 
@@ -22,6 +23,9 @@ logger = logging.getLogger(__name__)
 router = APIRouter()
 templates = Jinja2Templates(directory=Path(__file__).with_name("templates"))
 PAGE_SIZE = 12
+COMMENTS_PAGE_SIZE = 30
+COMMENT_MAX_LENGTH = 2000
+NEWS_NOT_FOUND = "Новость не найдена"
 NEWS_SELECT = """
     SELECT n.id, r.header, r.source, r.source_name, r.published_at, n.text, r.is_feed_excerpt, r.source_footnotes
     FROM news n JOIN raw_news r ON r.id = n.raw_news_id
@@ -37,6 +41,23 @@ class NewsItem(BaseModel):
     published_at: AwareDatetime
     is_feed_excerpt: bool = False
     footnotes: list[Footnote] = Field(default_factory=list)
+
+
+class CommentInput(BaseModel):
+    body: Annotated[str, StringConstraints(
+        strip_whitespace=True, min_length=1, max_length=COMMENT_MAX_LENGTH, pattern=r"^[^\x00]+$",
+    )]
+
+
+class NewsComment(BaseModel):
+    id: int
+    body: str
+    created_at: AwareDatetime
+
+
+class NewsCommentPage(BaseModel):
+    comments: list[NewsComment]
+    next_before: str | None = None
 
 
 def render_news(row: dict) -> dict:
@@ -92,7 +113,7 @@ async def news_feed(
 
     cards = [
         NewsCard(
-            url=row["source"], title=row["header"], source=row["source_name"],
+            id=row["id"], url=row["source"], title=row["header"], source=row["source_name"],
             published_at=row["published_at"], summary=row["text"], is_feed_excerpt=row["is_feed_excerpt"],
             footnotes=row["footnotes"],
         )
@@ -119,6 +140,7 @@ async def news_feed(
             "error_message": error_message,
             "channel_name": TELEGRAM_CHANNEL_NAME,
             "channel_url": TELEGRAM_CHANNEL_URL,
+            "comment_max_length": COMMENT_MAX_LENGTH,
         },
         status_code=status_code,
         headers={"Cache-Control": "no-store"},
@@ -141,13 +163,69 @@ async def list_news(
 @router.get("/api/news/{news_id}", response_model=NewsItem)
 async def get_news(news_id: int):
     if not 0 < news_id < 2**63:
-        raise HTTPException(404, "Новость не найдена")
+        raise HTTPException(404, NEWS_NOT_FOUND)
     async with await connect_async() as db:
         cursor = await db.execute(NEWS_SELECT + " AND n.id = %s", (news_id,))
         row = await cursor.fetchone()
     if row is None:
-        raise HTTPException(404, "Новость не найдена")
+        raise HTTPException(404, NEWS_NOT_FOUND)
     return render_news(row)
+
+
+@router.get("/api/news/{news_id}/comments", response_model=NewsCommentPage)
+async def list_news_comments(
+    news_id: int, response: Response,
+    before: Annotated[int | None, Query(ge=1, le=2**63 - 1)] = None,
+):
+    if not 0 < news_id < 2**63:
+        raise HTTPException(404, NEWS_NOT_FOUND)
+    async with await connect_async() as db:
+        cursor = await db.execute(
+            """SELECT c.id, c.body, c.created_at
+               FROM news n
+               JOIN raw_news r ON r.id = n.raw_news_id AND r.checked
+               LEFT JOIN LATERAL (
+                   SELECT id, body, created_at FROM news_comments
+                   WHERE news_id = n.id AND (%(before)s::bigint IS NULL OR id < %(before)s)
+                   ORDER BY id DESC LIMIT %(limit)s
+               ) c ON true
+               WHERE n.id = %(news_id)s
+               ORDER BY c.id DESC""",
+            {"news_id": news_id, "before": before, "limit": COMMENTS_PAGE_SIZE + 1},
+        )
+        rows = await cursor.fetchall()
+    if not rows:
+        raise HTTPException(404, NEWS_NOT_FOUND)
+    comments = [row for row in rows[:COMMENTS_PAGE_SIZE] if row["id"] is not None]
+    response.headers["Cache-Control"] = "no-store"
+    return {
+        "comments": comments,
+        "next_before": str(comments[-1]["id"]) if len(rows) > COMMENTS_PAGE_SIZE else None,
+    }
+
+
+@router.post("/api/news/{news_id}/comments", response_model=NewsComment, status_code=201)
+async def add_news_comment(news_id: int, comment: CommentInput, request: Request):
+    if not 0 < news_id < 2**63:
+        raise HTTPException(404, NEWS_NOT_FOUND)
+    origin = request.headers.get("origin")
+    if origin and urlsplit(origin).netloc != request.headers.get("host"):
+        raise HTTPException(403, "Отправьте комментарий со страницы ленты")
+    try:
+        async with await connect_async() as db:
+            cursor = await db.execute(
+                """INSERT INTO news_comments (news_id, body)
+                   SELECT n.id, %s FROM news n JOIN raw_news r ON r.id = n.raw_news_id
+                   WHERE n.id = %s AND r.checked
+                   RETURNING id, body, created_at""",
+                (comment.body, news_id),
+            )
+            row = await cursor.fetchone()
+    except ForeignKeyViolation:
+        row = None
+    if row is None:
+        raise HTTPException(404, NEWS_NOT_FOUND)
+    return row
 
 
 @router.get("/api/refresh", name="refresh_status")

@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="ru">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>{% block title %}Панель · Новости e-commerce{% endblock %}</title>
+    <link rel="stylesheet" href="/static/feed.css">
+    <link rel="stylesheet" href="/static/admin.css">
+</head>
+<body>
+    <header class="masthead">
+        <div class="layout admin-header">
+            <h1>{% block heading %}Панель{% endblock %}</h1>
+            <nav aria-label="Разделы">
+                <ul class="admin-nav">
+                    {% for resource in resources %}
+                        {% include "components/link.html" %}
+                    {% endfor %}
+                </ul>
+                <p class="admin-user">{{ user.display_name or user.username }} · {{ "Администратор" if user.role == "admin" else "Редактор" }}</p>
+            </nav>
+        </div>
+    </header>
+
+    <main class="layout admin-main">
+        {% block content %}{% endblock %}
+    </main>
+</body>
+</html>

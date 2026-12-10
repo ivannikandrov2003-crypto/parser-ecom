@@ -120,6 +120,41 @@ const commentTime = new Intl.DateTimeFormat("ru-RU", {
     timeZone: "Europe/Moscow",
 });
 
+for (const form of document.querySelectorAll("[data-post-edit]")) {
+    const title = form.elements.namedItem("title");
+    const text = form.elements.namedItem("text");
+    const save = form.querySelector("button");
+    const status = form.querySelector("[data-edit-status]");
+
+    form.addEventListener("submit", async event => {
+        event.preventDefault();
+        if (save.disabled) return;
+        if (!title.value.trim() || !text.value.trim()) {
+            status.textContent = "Заполните заголовок и текст.";
+            return;
+        }
+        save.disabled = true;
+        status.textContent = "Сохраняем изменения…";
+        try {
+            const response = await fetch(form.dataset.postEdit, {
+                method: "PATCH",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ title: title.value, text: text.value, version: form.dataset.version }),
+            });
+            if (!response.ok) {
+                const error = await response.json().catch(() => ({}));
+                throw new Error(typeof error.detail === "string" ? error.detail : "Проверьте заголовок и текст.");
+            }
+            const card = form.closest(".news-card");
+            window.history.replaceState(null, "", `#${card.id}`);
+            window.location.reload();
+        } catch (error) {
+            status.textContent = error instanceof TypeError ? "Не удалось связаться с сервером." : error.message;
+            save.disabled = false;
+        }
+    });
+}
+
 for (const toggle of document.querySelectorAll("[data-comments-toggle]")) {
     const panel = document.getElementById(toggle.getAttribute("aria-controls"));
     const form = panel.querySelector("form");

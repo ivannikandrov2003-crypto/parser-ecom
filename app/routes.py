@@ -13,11 +13,11 @@ from psycopg import Error
 from psycopg.errors import ForeignKeyViolation
 from pydantic import AnyHttpUrl, AwareDatetime, BaseModel, Field, StringConstraints
 
-from config import TELEGRAM_CHANNEL_NAME, TELEGRAM_CHANNEL_URL, TELEGRAM_CONFIGURED
+from config import ADMIN_PASSWORD, TELEGRAM_CHANNEL_NAME, TELEGRAM_CHANNEL_URL, TELEGRAM_CONFIGURED
 
 from .database import connect_async
 from .footnotes import Footnote, attach_footnotes
-from .models import NewsCard
+from .models import NEWS_TEXT_MAX_LENGTH, NEWS_TITLE_MAX_LENGTH, NewsCard
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -26,8 +26,11 @@ PAGE_SIZE = 12
 COMMENTS_PAGE_SIZE = 30
 COMMENT_MAX_LENGTH = 2000
 NEWS_NOT_FOUND = "Новость не найдена"
+FeedBeforeTime = Annotated[int | None, Query(ge=-(2**63), le=2**63 - 1)]
+FeedBeforeUrl = Annotated[str | None, Query(min_length=1, max_length=8191)]
 NEWS_SELECT = """
-    SELECT n.id, r.header, r.source, r.source_name, r.published_at, n.text, r.is_feed_excerpt, r.source_footnotes
+    SELECT n.id, COALESCE(n.editor_title, r.header) AS header, r.source, r.source_name,
+           r.published_at, n.text, n.edit_version, r.is_feed_excerpt, r.source_footnotes
     FROM news n JOIN raw_news r ON r.id = n.raw_news_id
     WHERE r.checked
 """
@@ -75,8 +78,14 @@ async def healthcheck() -> Response:
 @router.get("/", response_class=HTMLResponse)
 async def news_feed(
     request: Request,
-    before_time: Annotated[int | None, Query(ge=-(2**63), le=2**63 - 1)] = None,
-    before_url: Annotated[str | None, Query(min_length=1, max_length=8191)] = None,
+    before_time: FeedBeforeTime = None,
+    before_url: FeedBeforeUrl = None,
+) -> HTMLResponse:
+    return await render_feed(request, before_time, before_url)
+
+
+async def render_feed(
+    request: Request, before_time: int | None, before_url: str | None, *, editable: bool = False,
 ) -> HTMLResponse:
     if (before_time is None) != (before_url is None):
         raise HTTPException(422, "Для перехода нужны дата и URL последней статьи")
@@ -111,15 +120,16 @@ async def news_feed(
         error_message = "Не удалось загрузить ленту. Попробуйте открыть её снова."
         status_code = 503
 
-    cards = [
-        NewsCard(
+    cards = []
+    for row in rows[:PAGE_SIZE]:
+        rendered = render_news(row)
+        cards.append(NewsCard(
             id=row["id"], url=row["source"], title=row["header"], source=row["source_name"],
-            published_at=row["published_at"], summary=row["text"], is_feed_excerpt=row["is_feed_excerpt"],
-            footnotes=row["footnotes"],
-        )
-        for row in map(render_news, rows[:PAGE_SIZE])
-    ]
-    feed_url = request.url_for("news_feed").path
+            published_at=row["published_at"], summary=rendered["text"], is_feed_excerpt=row["is_feed_excerpt"],
+            footnotes=rendered["footnotes"], edit_text=row["text"] if editable else None,
+            edit_version=str(row["edit_version"]) if editable else None,
+        ))
+    feed_url = request.url_for("admin:editorial_feed" if editable else "news_feed").path
     next_url = None
     if len(rows) > PAGE_SIZE:
         last = rows[PAGE_SIZE - 1]
@@ -141,6 +151,10 @@ async def news_feed(
             "channel_name": TELEGRAM_CHANNEL_NAME,
             "channel_url": TELEGRAM_CHANNEL_URL,
             "comment_max_length": COMMENT_MAX_LENGTH,
+            "editable": editable,
+            "has_editorial_feed": bool(ADMIN_PASSWORD),
+            "title_max_length": NEWS_TITLE_MAX_LENGTH,
+            "text_max_length": NEWS_TEXT_MAX_LENGTH,
         },
         status_code=status_code,
         headers={"Cache-Control": "no-store"},
@@ -259,6 +273,10 @@ async def refresh_news(request: Request):
     origin = request.headers.get("origin")
     if origin and urlsplit(origin).netloc != request.headers.get("host"):
         raise HTTPException(403, "Запустите обновление со страницы ленты")
+    return await queue_collection()
+
+
+async def queue_collection():
     async with await connect_async() as db:
         await db.execute(
             "UPDATE collection_job SET state = 'queued' WHERE id = 1 AND state NOT IN ('queued', 'running')"

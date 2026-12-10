@@ -1,0 +1,51 @@
+.admin-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 1rem;
+    padding-block: clamp(1.6rem, 5vw, 3.25rem);
+}
+.admin-header h1 { font-size: clamp(2rem, 5vw, 3rem); }
+.admin-nav { display: flex; flex-wrap: wrap; gap: 1rem; margin: 0; padding: 0; list-style: none; }
+.admin-nav .active a { color: #d6ed9f; font-weight: 650; }
+.admin-user { margin: 0.45rem 0 0; color: #e0e9e4; font-size: 0.875rem; }
+.admin-main { padding-block: 1.5rem 3rem; }
+.admin-stats, .admin-columns { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 1rem; }
+.admin-stats { grid-template-columns: repeat(4, minmax(0,1fr)); margin: 0 0 1rem; }
+.admin-stats div, .admin-section {
+    background: #fff;
+    border: 1px solid var(--line);
+    border-radius: 0.85rem;
+    padding: 1.15rem;
+    overflow-wrap: anywhere;
+}
+.admin-stats dt, .admin-section p, .admin-items time { color: #53625c; }
+.admin-stats dd { margin: 0.35rem 0 0; font-size: 1.85rem; font-weight: 700; }
+.admin-main > .admin-section { margin-bottom: 1rem; }
+.admin-section__heading { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 0.85rem; }
+.admin-section h2 { margin: 0; font-size: 1.2rem; }
+.admin-section p { margin: 0.45rem 0 0; }
+.admin-section .button:disabled { cursor: default; opacity: 0.65; }
+.admin-items { list-style: none; margin: 0.45rem 0 0; padding: 0; }
+.admin-items li { border-bottom: 1px solid var(--line); padding: 0.7rem 0; }
+.admin-items li:last-child { border-bottom: 0; padding-bottom: 0; }
+.admin-items a { color: var(--accent); font-weight: 650; }
+.admin-items time { display: block; margin-top: 0.35rem; font-size: 0.875rem; }
+.admin-comment { white-space: pre-wrap; }
+.editor-form { display: grid; gap: 0.35rem; margin-top: 0.9rem; }
+.editor-form label { margin-top: 0.35rem; font-weight: 650; }
+.editor-form input {
+    width: 100%;
+    padding: 0.6rem;
+    border: 1px solid var(--line);
+    border-radius: 0.45rem;
+    font: inherit;
+}
+.editor-form small, .editor-login { color: #53625c; }
+.editor-form .button { justify-self: start; margin-top: 0.5rem; }
+.editor-login { display: block; font-size: 0.9rem; }
+@media (max-width: 42rem) {
+    .admin-stats { grid-template-columns: repeat(2, minmax(0,1fr)); }
+    .admin-columns { grid-template-columns: minmax(0,1fr); }
+}

@@ -11,10 +11,18 @@
     <header class="masthead">
         <div class="layout masthead__inner">
             <h1><a href="{{ feed_url }}">Новости e-commerce</a></h1>
-            <button class="button button--refresh" id="refresh" type="button"
-                    data-endpoint="{{ url_for('refresh_news').path }}" data-feed="{{ feed_url }}">
-                Обновить
-            </button>
+            <div class="masthead__actions">
+                {% if editable %}
+                <a href="{{ url_for('news_feed').path }}">Публичная лента</a>
+                <a href="{{ url_for('admin:dashboard').path }}">Панель</a>
+                {% elif has_editorial_feed %}
+                <a href="{{ url_for('admin:editorial_feed').path }}">Редактировать новости</a>
+                {% endif %}
+                <button class="button button--refresh" id="refresh" type="button"
+                        data-endpoint="{{ url_for('refresh_news').path }}" data-feed="{{ feed_url }}">
+                    Обновить
+                </button>
+            </div>
         </div>
     </header>
 
@@ -29,11 +37,12 @@
         {% elif cards %}
         <div class="news-grid">
             {% for card in cards %}
-            <article class="news-card" aria-label="{{ card.title }}">
+            <article class="news-card" id="news-{{ card.id }}" aria-label="{{ card.title }}">
                 <div class="news-card__meta">
                     <time datetime="{{ card.published_at.isoformat() }}">{{ card.display_date }}</time>
                     {% if card.is_feed_excerpt %}<span>По анонсу RSS</span>{% endif %}
                 </div>
+                <h2 class="news-card__title">{{ card.title }}</h2>
                 <div class="news-card__post">
                     <p class="news-card__summary">{% for line in card.summary.rstrip('.').splitlines() %}{{ line }}{% if not loop.last %}<br>{% endif %}{% endfor %}, — <a class="news-card__link" href="{{ card.url }}" target="_blank" rel="noopener noreferrer">{{ card.source }}</a>.</p>
                     {% if card.footnotes %}
@@ -46,6 +55,22 @@
                     <button class="button button--secondary" type="button" data-comments-toggle
                             aria-expanded="false" aria-controls="comments-{{ card.id }}">Написать комментарий</button>
                 </div>
+                {% if editable %}
+                <details class="news-card__editor">
+                    <summary class="button button--secondary">Редактировать</summary>
+                    <form class="comment-form" data-post-edit="{{ url_for('admin:edit_post', news_id=card.id).path }}"
+                          data-version="{{ card.edit_version }}">
+                        <label for="edit-title-{{ card.id }}">Заголовок</label>
+                        <input id="edit-title-{{ card.id }}" name="title" type="text" value="{{ card.title }}"
+                               maxlength="{{ title_max_length }}" required>
+                        <label for="edit-text-{{ card.id }}">Текст поста</label>
+                        <textarea id="edit-text-{{ card.id }}" name="text" rows="6"
+                                  maxlength="{{ text_max_length }}" required>{{ card.edit_text }}</textarea>
+                        <button class="button button--secondary" type="submit">Сохранить</button>
+                        <p class="comment-status" data-edit-status role="status"></p>
+                    </form>
+                </details>
+                {% endif %}
                 <section class="news-card__comments" id="comments-{{ card.id }}" aria-label="Комментарии"
                          data-comments="{{ url_for('list_news_comments', news_id=card.id).path }}" hidden>
                     <form class="comment-form">

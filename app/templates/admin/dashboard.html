@@ -1,0 +1,53 @@
+{% extends "admin/layout.html" %}
+{% block title %}{{ "Админ-панель" if user.role == "admin" else "Панель редактора" }} · Новости e-commerce{% endblock %}
+{% block heading %}{{ "Админ-панель" if user.role == "admin" else "Панель редактора" }}{% endblock %}
+{% block content %}
+        {% if collection_notice %}<p class="status" role="status">{{ collection_notice }}</p>{% endif %}
+        <dl class="admin-stats">
+            <div><dt>Источники</dt><dd>{{ source_count }}</dd></div>
+            <div><dt>В ленте</dt><dd>{{ stats.published }}</dd></div>
+            <div><dt>Ждут обработки</dt><dd>{{ stats.pending }}</dd></div>
+            <div><dt>Комментарии</dt><dd>{{ stats.comments }}</dd></div>
+        </dl>
+        <section class="admin-section">
+            <div class="admin-section__heading">
+                <div>
+                    <h2>Сбор новостей</h2>
+                    <p>{{ state_labels[stats.state] }}{% if stats.finished_at %} · последний запуск завершён {{ stats.finished_at.astimezone(moscow).strftime("%d.%m.%Y, %H:%M МСК") }}{% endif %}</p>
+                </div>
+                {% if user.role == "admin" %}
+                <form method="post" action="{{ url_for('admin:collect').path }}">
+                    <button class="button button--secondary" type="submit" {% if stats.state in ("queued", "running") %}disabled{% endif %}>Запустить сбор</button>
+                </form>
+                {% endif %}
+            </div>
+            {% if stats.result %}
+            <p>Собрано {{ stats.result.collected }} · ошибок источников {{ stats.result.failed_sources }} · ошибок загрузки статей {{ stats.result.failed_articles }}</p>
+            {% endif %}
+        </section>
+        <div class="admin-columns">
+            <section class="admin-section">
+                <h2>Последние новости</h2>
+                <ul class="admin-items">
+                    {% for news in recent_news %}
+                    <li><a href="{{ news.source }}" rel="noopener noreferrer" target="_blank">{{ news.header }}</a>
+                        <time datetime="{{ news.published_at.isoformat() }}">{{ news.source_name }} · {{ news.published_at.astimezone(moscow).strftime("%d.%m.%Y, %H:%M МСК") }}</time></li>
+                    {% else %}
+                    <li>Новостей пока нет.</li>
+                    {% endfor %}
+                </ul>
+            </section>
+            <section class="admin-section">
+                <h2>Последние комментарии</h2>
+                <ul class="admin-items">
+                    {% for comment in recent_comments %}
+                    <li><a href="{{ comment.source }}" rel="noopener noreferrer" target="_blank">{{ comment.header }}</a>
+                        <p class="admin-comment">{{ comment.body }}</p>
+                        <time datetime="{{ comment.created_at.isoformat() }}">{{ comment.created_at.astimezone(moscow).strftime("%d.%m.%Y, %H:%M МСК") }}</time></li>
+                    {% else %}
+                    <li>Комментариев пока нет.</li>
+                    {% endfor %}
+                </ul>
+            </section>
+        </div>
+{% endblock %}

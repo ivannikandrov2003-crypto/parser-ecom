@@ -49,6 +49,7 @@ a { color: inherit; }
 
 .masthead h1 a { text-decoration: none; }
 .masthead :focus-visible { outline-color: #d6ed9f; }
+.masthead__actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem 1rem; }
 
 .button {
     display: inline-flex;
@@ -109,6 +110,7 @@ a { color: inherit; }
 }
 
 .news-card__post { margin-block: 0.85rem 1.3rem; }
+.news-card__title { margin: 0.65rem 0 0; font-size: 1.15rem; line-height: 1.35; }
 
 .news-card__summary {
     margin: 0;
@@ -147,7 +149,7 @@ a { color: inherit; }
     min-width: 8rem;
 }
 
-.news-card__actions .button, .news-card__comments .button {
+.news-card__actions .button, .news-card__comments .button, .news-card__editor .button {
     min-height: 2.5rem;
     padding: 0.4rem 0.75rem;
     font-size: 0.875rem;
@@ -160,8 +162,10 @@ a { color: inherit; }
     border-top: 1px solid var(--line);
 }
 
+.news-card__editor { width: 100%; margin-top: 0.75rem; }
+.news-card__editor form { margin-top: 0.65rem; }
 .comment-form label { display: block; font-weight: 650; }
-.comment-form textarea {
+.comment-form textarea, .comment-form input {
     display: block;
     width: 100%;
     margin-block: 0.45rem 0.65rem;
@@ -169,8 +173,9 @@ a { color: inherit; }
     border: 1px solid var(--line);
     border-radius: 0.4rem;
     font: inherit;
-    resize: vertical;
 }
+.comment-form textarea { resize: vertical; }
+.comment-form button:disabled { cursor: wait; opacity: 0.65; }
 .comment-status, .comment-list time { color: #53625c; font-size: 0.875rem; }
 .comment-status:empty, .comment-list:empty { display: none; }
 .comment-list { list-style: none; padding: 0; margin: 0.75rem 0; }

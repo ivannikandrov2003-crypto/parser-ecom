@@ -12,6 +12,8 @@ NEWS_RETENTION_DAYS = 30
 # ---------- ПАЙПЛАЙН ----------
 REFRESH_INTERVAL_MINUTES = int(os.getenv("REFRESH_INTERVAL_MINUTES", "30"))
 LOG_LEVEL = os.getenv("LOG_LEVEL", "INFO").upper()
+ADMIN_USERNAME = os.getenv("ADMIN_USERNAME", "").strip() or "admin"
+ADMIN_PASSWORD = os.getenv("ADMIN_PASSWORD", "")
 
 # ---------- ПОЧТА ----------
 EMAIL_SENDER = os.getenv("EMAIL_SENDER", "").strip()

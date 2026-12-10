@@ -21,6 +21,8 @@ decorator==5.2.1
 elasticsearch>=8.19,<9
 executing==2.2.1
 fastapi==0.165.0
+# Upstream revision with redis.asyncio support on Python 3.14.
+fastapi-admin @ git+https://github.com/fastapi-admin/fastapi-admin.git@95b1c2e2f6c3263a31c82a2be622161b024be450
 filelock>=3,<4
 Flask==3.1.2
 fonttools==4.61.0

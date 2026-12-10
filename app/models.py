@@ -7,6 +7,8 @@ from pydantic import AnyHttpUrl, AwareDatetime, BaseModel, Field
 from .footnotes import Footnote
 
 MOSCOW = ZoneInfo("Europe/Moscow")
+NEWS_TITLE_MAX_LENGTH = 500
+NEWS_TEXT_MAX_LENGTH = 4000
 
 
 class NewsCard(BaseModel):
@@ -20,6 +22,8 @@ class NewsCard(BaseModel):
     summary: str
     footnotes: list[Footnote] = Field(default_factory=list)
     is_feed_excerpt: bool = False
+    edit_text: str | None = None
+    edit_version: str | None = None
 
     @property
     def display_date(self) -> str:

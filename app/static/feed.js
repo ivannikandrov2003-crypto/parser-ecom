@@ -47,8 +47,15 @@ refresh.addEventListener("click", async () => {
             const result = status.result;
             const excerpts = result.collected_excerpts ?? 0;
             const deferred = result.deferred_sources ?? 0;
-            const message = `Собрано: ${result.collected}, из них по анонсам: ${excerpts}. Отложено источников: ${deferred}. Ожидают обработки: ${status.pending}. Ожидают повтора: ${status.retrying}. Требуют проверки: ${status.needs_review}. Ошибок сбора: ${result.failed_articles + result.failed_sources}.`;
-            if (status.pending > status.retrying) {
+            const ready = status.pending - status.retrying;
+            const message = [
+                `Собрано: ${result.collected}, из них по анонсам: ${excerpts}.`,
+                `Отложено источников: ${deferred}.`,
+                `Ожидают обработки: ${ready}. Ожидают повтора: ${status.retrying}.`,
+                `Требуют проверки: ${status.needs_review}.`,
+                `Ошибок загрузки статей: ${result.failed_articles}. Ошибок чтения источников: ${result.failed_sources}.`,
+            ].join(" ");
+            if (ready > 0) {
                 showStatus(message, "loading");
                 continue;
             }

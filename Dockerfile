@@ -9,10 +9,12 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /opt/parser-ecom
 
-COPY requirements.txt ./
-RUN apt-get update && apt-get install -y --no-install-recommends curl git ca-certificates \
-    && python -m pip install --no-cache-dir --disable-pip-version-check -r requirements.txt \
+# Playwright's bundled Node.js needs libatomic before it can install Chromium dependencies.
+RUN apt-get update && apt-get install -y --no-install-recommends curl ca-certificates libatomic1 \
     && rm -rf /var/lib/apt/lists/*
+
+COPY requirements.txt ./
+RUN python -m pip install --no-cache-dir --disable-pip-version-check --timeout 60 -r requirements.txt
 
 COPY docker/russian-trusted-root-ca.crt ./
 RUN (cat "$(python -m certifi)" && printf '\n' && cat russian-trusted-root-ca.crt) > "$GIGACHAT_CA_BUNDLE"
@@ -26,5 +28,6 @@ COPY app/ ./app/
 COPY bot.py config.py parser.py ./
 
 USER 10001:10001
+RUN python -c "import app.email_worker"
 EXPOSE 8000
 CMD ["python", "-m", "uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]

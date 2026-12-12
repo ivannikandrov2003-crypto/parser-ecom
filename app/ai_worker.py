@@ -16,7 +16,6 @@ from .gigachat_client import GigaChatClient, GigaChatError, GigaChatResponseErro
 from .search import sync_next
 
 logger = logging.getLogger(__name__)
-MAX_INVALID_RESPONSES = 3
 
 
 async def claim(db):
@@ -47,12 +46,11 @@ async def release_for_retry(db, article, *, invalid_response, minimum_delay=5):
         UPDATE raw_news SET claim_token = NULL, claim_until = NULL,
             next_attempt_at = now() + make_interval(secs => %s),
             classification_failures = classification_failures + %s,
-            classification_failed_at = CASE WHEN classification_failures + %s >= %s THEN now() END
+            classification_failed_at = CASE WHEN %s THEN now() END
         WHERE id = %s AND claim_token = %s
         RETURNING classification_failed_at
         """,
-        (delay, int(invalid_response), int(invalid_response), MAX_INVALID_RESPONSES,
-         article["id"], article["claim_token"]),
+        (delay, int(invalid_response), invalid_response, article["id"], article["claim_token"]),
     )
     row = await cursor.fetchone()
     if row and row["classification_failed_at"]:
@@ -89,7 +87,7 @@ async def classify_next(db, giga):
         )
     except GigaChatError as error:
         logger.warning("Классификация raw_news_id=%s, попытка=%s: %s", article["id"], article["attempts"], error)
-        provider_unavailable = error.status_code in {401, 402, 403, 429}
+        provider_unavailable = error.status_code in {400, 401, 402, 403, 404, 422, 429}
         await release_for_retry(
             db, article, invalid_response=isinstance(error, GigaChatResponseError),
             minimum_delay=60 if provider_unavailable else 5,

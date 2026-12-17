@@ -1,6 +1,6 @@
 import unittest
 
-from app.footnotes import attach_footnotes, extract_footnotes
+from app.core.footnotes import attach_footnotes, extract_footnotes
 
 
 class FootnotesTest(unittest.TestCase):

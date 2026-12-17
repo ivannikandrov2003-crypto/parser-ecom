@@ -1,9 +1,9 @@
-"""Совместимая точка входа для ручного сбора новостей."""
+"""Compatibility entry point for manual news collection."""
 
 import asyncio
 import logging
 
-from app.collection import run_once
+from app.pipeline.collection import run_once
 from config import LOG_LEVEL
 
 def main():

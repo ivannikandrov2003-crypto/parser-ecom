@@ -20,8 +20,8 @@ from pydantic import BaseModel, Field, StringConstraints
 
 from config import ADMIN_PASSWORD, ADMIN_USERNAME, HTML_SOURCES, SOURCES, TELEGRAM_INPUT_CHANNELS
 
-from .database import connect_async
-from .models import MOSCOW, NEWS_TEXT_MAX_LENGTH, NEWS_TITLE_MAX_LENGTH
+from app.core.database import connect_async
+from app.core.models import MOSCOW, NEWS_TEXT_MAX_LENGTH, NEWS_TITLE_MAX_LENGTH
 from .routes import NEWS_NOT_FOUND, FeedBeforeTime, FeedBeforeUrl, queue_collection, render_feed
 
 security = HTTPBasic(realm="parser-ecom")

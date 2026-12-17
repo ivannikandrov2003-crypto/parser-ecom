@@ -7,13 +7,13 @@ from elasticsearch import ApiError, BadRequestError, NotFoundError, TransportErr
 
 from config import NEWS_DUPLICATE_MIN_MATCHES, NEWS_DUPLICATE_SCORE, NEWS_RETENTION_DAYS, NEWS_SEARCH_INDEX
 
-from .database import SEARCH_LOCK, try_lock_async
+from app.core.database import SEARCH_LOCK, try_lock_async
 
 logger = logging.getLogger(__name__)
 
 
 class SearchError(RuntimeError):
-    """Поиск не смог надёжно определить наличие дубликата."""
+    """Search could not reliably determine whether a duplicate exists."""
 
 
 async def ensure_index(db, elastic):

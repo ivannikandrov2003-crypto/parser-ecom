@@ -5,9 +5,8 @@ import json
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 
-from parser import FetchError
-
-from .source_input import prepare_article, read_source, source_routes
+from app.sources.rss import FetchError
+from app.sources.source_input import prepare_article, read_source, source_routes
 
 
 def check_route(source, route, now):

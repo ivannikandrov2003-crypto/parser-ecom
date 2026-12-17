@@ -31,8 +31,8 @@ from config import (
     TELEGRAM_CHANNEL_URL, TELEGRAM_PROXY,
 )
 
-from .database import connect_async, try_lock_async
-from .footnotes import attach_footnotes
+from app.core.database import connect_async, try_lock_async
+from app.core.footnotes import attach_footnotes
 from .mtproxy import MTProxyBot, RetryDelivery, parse_mtproxy
 from .telegram_http import ProxySession, error_chain
 

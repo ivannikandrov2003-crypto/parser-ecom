@@ -2,7 +2,7 @@ import asyncio
 import unittest
 from unittest.mock import AsyncMock, patch
 
-from app import telegram_worker as worker
+from app.delivery import telegram_worker as worker
 
 
 @patch.dict("os.environ", TELEGRAM_VPN_MODE="off")

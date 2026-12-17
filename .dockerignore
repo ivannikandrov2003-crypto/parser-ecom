@@ -4,7 +4,6 @@
 !requirements-telegram.txt
 !Dockerfile.telegram-vpn
 !config.py
-!parser.py
 !bot.py
 !app/
 !app/**

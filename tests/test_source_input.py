@@ -5,11 +5,11 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from threading import Thread
 from unittest.mock import AsyncMock, MagicMock, patch
 
-from app.collection import CollectionResult, collect_route, collect_source
-from app.source_input import SourceRoute, prepare_article, read_source, source_routes
-from app.telegram_input import TDLib, preview_articles, telegram_message_text
-from app.web_sources import html_date, html_entries
-from parser import FeedArticle, FeedResponse, FetchError
+from app.pipeline.collection import CollectionResult, collect_route, collect_source
+from app.sources.source_input import SourceRoute, prepare_article, read_source, source_routes
+from app.sources.telegram_input import TDLib, preview_articles, telegram_message_text
+from app.sources.web_sources import html_date, html_entries
+from app.sources.rss import FeedArticle, FeedResponse, FetchError
 
 
 DATE = datetime(2026, 12, 9, 15, tzinfo=timezone.utc)
@@ -49,12 +49,12 @@ class SourceInputTest(unittest.TestCase):
 
     def test_prefers_full_article_and_reads_date_from_article_metadata(self):
         entry = FeedArticle("New Retail", "New release", ARTICLE_URL, None, "A shorter text")
-        with patch("app.source_input.fetch_page", return_value=PAGE):
+        with patch("app.sources.source_input.fetch_page", return_value=PAGE):
             article = prepare_article(entry)
         self.assertEqual((article.text, article.published_at, article.is_excerpt), ("Public release text.", DATE, False))
 
     def test_rss_excerpt_only_after_article_failure(self):
-        with patch("app.source_input.fetch_page", side_effect=FetchError("HTTP 503", status=503)):
+        with patch("app.sources.source_input.fetch_page", side_effect=FetchError("HTTP 503", status=503)):
             entry = FeedArticle("New Retail", "Заголовок", ARTICLE_URL, DATE, "Текст анонса со страницы RSS")
             article = prepare_article(entry)
             self.assertTrue(article.is_excerpt)
@@ -69,7 +69,7 @@ class SourceInputTest(unittest.TestCase):
         xml = """<rss version="2.0"><channel><item><title>New release</title>
           <link>https://news.example/press/release</link><pubDate>Wed, 09 Dec 2026 15:00:00 GMT</pubDate>
           <description><![CDATA[<p>A public excerpt.</p>]]></description></item></channel></rss>"""
-        with patch("parser.fetch_page", return_value=FeedResponse(xml.encode(), FEED.url)):
+        with patch("app.sources.rss.fetch_page", return_value=FeedResponse(xml.encode(), FEED.url)):
             entry, = read_source("New Retail", FEED)
         self.assertEqual((entry.published_at, entry.excerpt), (DATE, "A public excerpt."))
 
@@ -86,7 +86,7 @@ class SourceInputTest(unittest.TestCase):
             """)
         entry, = entries
         self.assertEqual((entry.title, entry.url), ("Новость RWB", "https://t.me/rwb_press_service/123"))
-        with patch("app.source_input.fetch_page") as fetch:
+        with patch("app.sources.source_input.fetch_page") as fetch:
             article = prepare_article(entry)
         fetch.assert_not_called()
         self.assertEqual((article.published_at, article.text), (DATE, "Новость RWB\nТекст сообщения"))
@@ -138,7 +138,7 @@ class SourceInputTest(unittest.TestCase):
 class CollectionRoutesTest(unittest.IsolatedAsyncioTestCase):
     async def test_switches_to_backup_route_and_counts_logical_source_once(self):
         backup = SourceRoute("telegram-web", "https://t.me/s/channel", "channel")
-        with patch("app.collection.collect_route", new_callable=AsyncMock) as collect:
+        with patch("app.pipeline.collection.collect_route", new_callable=AsyncMock) as collect:
             collect.side_effect = [CollectionResult(failed_sources=1), CollectionResult(collected=1)]
             result = await collect_source(None, "Пример", [FEED, backup], DATE)
         self.assertEqual((result.collected, result.failed_sources), (1, 0))
@@ -150,8 +150,8 @@ class CollectionRoutesTest(unittest.IsolatedAsyncioTestCase):
         cursor.fetchone.return_value = None
         cursor.rowcount = 1
         db.execute.return_value = cursor
-        with patch("app.collection.read_source", return_value=[entry]), \
-             patch("app.source_input.fetch_page", return_value=PAGE):
+        with patch("app.pipeline.collection.read_source", return_value=[entry]), \
+             patch("app.sources.source_input.fetch_page", return_value=PAGE):
             result = await collect_route(db, entry.source, HTML, DATE + timedelta(minutes=5))
         self.assertEqual(result.collected, 1)
         sql, params = db.execute.call_args.args

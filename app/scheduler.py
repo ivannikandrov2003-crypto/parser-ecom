@@ -1,6 +1,6 @@
-"""Совместимая команда запуска планировщика сбора через PostgreSQL."""
+"""Compatibility command for the PostgreSQL collection scheduler."""
 
-from .collection import main
+from .pipeline.collection import main
 
 if __name__ == "__main__":
     main()

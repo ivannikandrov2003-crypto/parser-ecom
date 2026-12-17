@@ -11,7 +11,7 @@ from time import monotonic
 
 from bs4 import BeautifulSoup
 
-from parser import FeedArticle, FetchError, fetch_page, parse_date
+from .rss import FeedArticle, FetchError, fetch_page, parse_date
 
 CLIENT_LOCK = Lock()
 
@@ -82,20 +82,20 @@ class TDLib:
             if state == "authorizationStateWaitTdlibParameters":
                 self.request("setTdlibParameters", **self.parameters)
             elif not interactive:
-                raise FetchError("TDLib: требуется авторизация командой python -m app.telegram_input")
+                raise FetchError("TDLib: authorization required; run python -m app.sources.telegram_input")
             elif state == "authorizationStateWaitPhoneNumber":
-                self.request("setAuthenticationPhoneNumber", phone_number=input("Телефон Telegram: ").strip())
+                self.request("setAuthenticationPhoneNumber", phone_number=input("Telegram phone: ").strip())
             elif state == "authorizationStateWaitCode":
-                self.request("checkAuthenticationCode", code=getpass("Код Telegram: ").strip())
+                self.request("checkAuthenticationCode", code=getpass("Telegram code: ").strip())
             elif state == "authorizationStateWaitPassword":
-                self.request("checkAuthenticationPassword", password=getpass("Пароль Telegram: "))
+                self.request("checkAuthenticationPassword", password=getpass("Telegram password: "))
             elif state == "authorizationStateWaitEmailAddress":
-                self.request("setAuthenticationEmailAddress", email_address=input("E-mail Telegram: ").strip())
+                self.request("setAuthenticationEmailAddress", email_address=input("Telegram e-mail: ").strip())
             elif state == "authorizationStateWaitEmailCode":
                 self.request("checkAuthenticationEmailCode",
-                             code={"@type": "emailAddressAuthenticationCode", "code": getpass("Код из письма: ")})
+                             code={"@type": "emailAddressAuthenticationCode", "code": getpass("E-mail code: ")})
             else:
-                raise FetchError(f"TDLib: требуется вход через поддерживаемый способ ({state})")
+                raise FetchError(f"TDLib: sign-in via a supported method is required ({state})")
             deadline = monotonic() + 15
             while self.state.get("@type") == state:
                 self.receive(deadline)

@@ -6,9 +6,9 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
-from app import telegram_worker as worker
-from app.telegram_vpn import VPN, Profile, Settings, profiles
-from app.vpn_transport import openvpn_config, wireguard_config, xray_config
+from app.delivery import telegram_worker as worker
+from app.delivery.telegram_vpn import VPN, Profile, Settings, profiles
+from app.delivery.vpn_transport import openvpn_config, wireguard_config, xray_config
 
 
 class FakeTunnel:
@@ -38,12 +38,12 @@ class VPNTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         FakeTunnel.opened = []
         FakeTunnel.closed = []
-        self.enterContext(patch("app.telegram_vpn.Tunnel", FakeTunnel))
+        self.enterContext(patch("app.delivery.telegram_vpn.Tunnel", FakeTunnel))
         self.vpn = VPN(Settings(idle=.04), [Profile(Path("good"), 10), Profile(Path("bad"), 1)], "123:test")
         self.addAsyncCleanup(self.vpn.close)
 
     async def test_health_failover_and_reuse(self):
-        with self.assertLogs("app.telegram_vpn", level="WARNING") as logs:
+        with self.assertLogs("app.delivery.telegram_vpn", level="WARNING") as logs:
             async with self.vpn.lease() as bot:
                 self.assertIsNotNone(bot)
         self.assertNotIn("secret", str(logs.output))
@@ -86,7 +86,7 @@ class VPNTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(FakeTunnel.opened, [])
         pending.return_value = True
         self.vpn.candidates = [Profile(Path(f"bad{i}"), i) for i in range(4)]
-        with self.assertLogs("app.telegram_vpn", level="WARNING"):
+        with self.assertLogs("app.delivery.telegram_vpn", level="WARNING"):
             await worker.publish_via_vpn(None, self.vpn, "@channel")
             self.assertEqual(len(FakeTunnel.opened), 3)
             await worker.publish_via_vpn(None, self.vpn, "@channel")
@@ -114,7 +114,7 @@ class VPNTests(unittest.IsolatedAsyncioTestCase):
             finally:
                 FakeTunnel.closed.append(tunnel.name)
 
-        with patch.object(FakeTunnel, "open", stalled), self.assertLogs("app.telegram_vpn"):
+        with patch.object(FakeTunnel, "open", stalled), self.assertLogs("app.delivery.telegram_vpn"):
             async with self.vpn.lease() as bot:
                 self.assertIsNone(bot)
         self.assertEqual(FakeTunnel.closed, ["good"])
@@ -177,7 +177,7 @@ class DeliveryTests(unittest.IsolatedAsyncioTestCase):
 
 class TunnelDNSTests(unittest.IsolatedAsyncioTestCase):
     async def test_retry_uses_wireguard_dns(self):
-        from app.vpn_transport import TunnelDNS, profile_dns
+        from app.delivery.vpn_transport import TunnelDNS, profile_dns
 
         fallback = profile_dns("[Interface]\nDNS = fd00::1, 10.0.0.1 # private")
         resolver = TunnelDNS("1.1.1.1", fallback)
@@ -186,8 +186,8 @@ class TunnelDNSTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([call.args[0] for call in resolver.query.await_args_list], ["1.1.1.1", "10.0.0.1"])
 
     async def test_dns_failure_stays_in_tunnel(self):
-        from app.vpn_transport import TunnelDNS, TunnelDNSError
-        from app.telegram_vpn import error_chain
+        from app.delivery.vpn_transport import TunnelDNS, TunnelDNSError
+        from app.delivery.telegram_vpn import error_chain
 
         resolver = TunnelDNS("1.1.1.1")
         resolver.query = AsyncMock(side_effect=TimeoutError("secret"))
@@ -197,22 +197,22 @@ class TunnelDNSTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(error_chain(caught.exception), "TunnelDNSError -> TimeoutError")
 
     async def test_check_defaults_to_proxy_without_profiles(self):
-        from app.telegram_vpn import check_connection
+        from app.delivery.telegram_vpn import check_connection
 
         with patch.dict("os.environ", {}, clear=True), patch("config.TELEGRAM_BOT_TOKEN", "123:test"), \
-                patch("app.telegram_vpn.profiles") as profiles_mock, \
-                patch("app.telegram_worker.create_bot") as create:
+                patch("app.delivery.telegram_vpn.profiles") as profiles_mock, \
+                patch("app.delivery.telegram_worker.create_bot") as create:
             await check_connection()
             profiles_mock.assert_not_called()
             create.return_value.__aenter__.return_value.get_me.assert_awaited_once()
 
     @patch.dict("os.environ", TELEGRAM_VPN_MODE="on_demand")
     async def test_check_only_gets_bot_identity(self):
-        from app.telegram_vpn import check_connection
+        from app.delivery.telegram_vpn import check_connection
 
-        with patch("app.telegram_vpn.Tunnel", FakeTunnel), patch("config.TELEGRAM_BOT_TOKEN", "123:test"), \
-                patch("app.telegram_vpn.profiles", return_value=[Profile(Path("check"), 1)]), \
-                patch("app.telegram_worker.claim") as claim:
+        with patch("app.delivery.telegram_vpn.Tunnel", FakeTunnel), patch("config.TELEGRAM_BOT_TOKEN", "123:test"), \
+                patch("app.delivery.telegram_vpn.profiles", return_value=[Profile(Path("check"), 1)]), \
+                patch("app.delivery.telegram_worker.claim") as claim:
             await check_connection()
             claim.assert_not_called()
             self.assertIn("check", FakeTunnel.closed)

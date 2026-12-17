@@ -25,9 +25,9 @@ RUN python -m playwright install --with-deps chromium \
     && install -m 0600 -o 10001 -g 10001 /dev/null /var/lib/parser-ecom/tdlib/.keep
 
 COPY app/ ./app/
-COPY bot.py config.py parser.py ./
+COPY bot.py config.py ./
 
 USER 10001:10001
-RUN python -c "import app.email_worker"
+RUN python -c "import app.delivery.email_worker"
 EXPOSE 8000
 CMD ["python", "-m", "uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]

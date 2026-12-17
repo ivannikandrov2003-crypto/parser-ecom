@@ -15,9 +15,9 @@ from pydantic import AnyHttpUrl, AwareDatetime, BaseModel, Field, StringConstrai
 
 from config import ADMIN_PASSWORD, TELEGRAM_CHANNEL_NAME, TELEGRAM_CHANNEL_URL, TELEGRAM_CONFIGURED
 
-from .database import connect_async
-from .footnotes import Footnote, attach_footnotes
-from .models import NEWS_TEXT_MAX_LENGTH, NEWS_TITLE_MAX_LENGTH, NewsCard
+from app.core.database import connect_async
+from app.core.footnotes import Footnote, attach_footnotes
+from app.core.models import NEWS_TEXT_MAX_LENGTH, NEWS_TITLE_MAX_LENGTH, NewsCard
 
 logger = logging.getLogger(__name__)
 router = APIRouter()

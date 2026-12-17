@@ -4,8 +4,8 @@ from unittest.mock import AsyncMock, patch
 
 from telethon import errors
 
-from app import telegram_worker as worker
-from app.mtproxy import parse_mtproxy
+from app.delivery import telegram_worker as worker
+from app.delivery.mtproxy import parse_mtproxy
 
 SECRET = "12" * 16
 LINK = f"https://t.me/proxy?server=proxy.example.org&port=8443&secret=dd{SECRET}"
@@ -35,7 +35,7 @@ class DeliveryTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         self.enterContext(patch.dict("os.environ", API_ID="123", API_HASH="a" * 32))
         self.enterContext(patch.object(worker, "TELEGRAM_PROXY", LINK))
-        factory = self.enterContext(patch("app.mtproxy.TelegramClient"))
+        factory = self.enterContext(patch("app.delivery.mtproxy.TelegramClient"))
         self.bot = worker.create_bot("123:test")
         self.assertEqual(factory.call_args.kwargs["proxy"], parse_mtproxy(LINK))
         self.client = factory.return_value

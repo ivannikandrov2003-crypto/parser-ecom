@@ -35,6 +35,7 @@ from .database import connect_async, try_lock_async
 from .footnotes import attach_footnotes
 from .mtproxy import MTProxyBot, RetryDelivery, parse_mtproxy
 from .telegram_http import ProxySession, error_chain
+from .telegram_proxy_pool import PoolUnavailable, ProxyPool
 
 logger = logging.getLogger(__name__)
 TELEGRAM_LOCK = 51004
@@ -201,6 +202,7 @@ async def run(bot, channel, vpn=None):
         while not stop.is_set():
             delay = POLL_SECONDS
             try:
+                active = await bot.ready(stop) if isinstance(bot, ProxyPool) else bot
                 async with await connect_async() as db:
                     if stop.is_set():
                         break
@@ -209,7 +211,10 @@ async def run(bot, channel, vpn=None):
                             if vpn:
                                 delay = await publish_via_vpn(db, vpn, channel)
                             else:
-                                delay = await publish_next(db, bot, channel)
+                                delay = await publish_next(db, active, channel)
+            except PoolUnavailable as error:
+                delay = error.delay
+                logger.warning("%s. Очередь не изменена. Повтор через %s с.", error, delay)
             except OperationalError as error:
                 if stop.is_set():
                     break
@@ -234,11 +239,13 @@ def vpn_enabled():
 
 def create_bot(token):
     proxy = parse_mtproxy(TELEGRAM_PROXY)
-    if proxy:
+    if proxy or TELEGRAM_PROXY == "auto":
         try:
             validate_token(token)
         except TokenValidationError:
             raise SystemExit("Некорректный формат TELEGRAM_BOT_TOKEN.") from None
+        if TELEGRAM_PROXY == "auto":
+            return ProxyPool(token)
         logger.info("Для публикации в Telegram включён MTProxy.")
         return MTProxyBot(token, proxy)
     try:

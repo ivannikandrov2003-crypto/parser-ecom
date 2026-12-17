@@ -9,6 +9,6 @@ COPY requirements-telegram.txt ./
 RUN python -m pip install --disable-pip-version-check --no-cache-dir -r requirements-telegram.txt
 COPY --from=xray /usr/local/bin/xray /usr/local/bin/xray
 COPY config.py ./
-COPY app/__init__.py app/database.py app/footnotes.py app/telegram_worker.py app/mtproxy.py app/telegram_http.py app/telegram_vpn.py app/vpn_transport.py ./app/
+COPY app/__init__.py app/database.py app/footnotes.py app/telegram_worker.py app/mtproxy.py app/telegram_http.py app/telegram_proxy_pool.py app/telegram_vpn.py app/vpn_transport.py ./app/
 RUN python -c "import app.telegram_worker, app.telegram_vpn"
 CMD ["python", "-m", "app.telegram_worker"]

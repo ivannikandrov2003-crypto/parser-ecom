@@ -32,7 +32,7 @@ services:
       - postgres-data:/var/lib/postgresql/data
       - ./docker/postgres-roles.sql:/docker-entrypoint-initdb.d/01-roles.sql:ro
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U news_owner -d news"]
+      test: [ "CMD-SHELL", "pg_isready -h 127.0.0.1 -U news_owner -d news" ]
       interval: 5s
       timeout: 4s
       retries: 15
@@ -40,7 +40,7 @@ services:
   migrate:
     <<: *app-image
     restart: "no"
-    command: ["python", "-m", "app.database"]
+    command: [ "python", "-m", "app.database" ]
     depends_on:
       postgres:
         condition: service_healthy
@@ -55,7 +55,7 @@ services:
       migrate:
         condition: service_completed_successfully
     ports:
-      - "${APP_BIND_IP:-127.0.0.1}:${APP_PORT:-8000}:8000"
+      - "${APP_PORT:-8000}:8000"
     environment:
       <<: *db-environment
       PGUSER: news_web
@@ -67,14 +67,14 @@ services:
       TELEGRAM_CHANNEL_NAME: ${TELEGRAM_CHANNEL_NAME:-}
       TELEGRAM_CHANNEL_USERNAME: ${TELEGRAM_CHANNEL_USERNAME:-}
     healthcheck:
-      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/healthz', timeout=4).close()"]
+      test: [ "CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/healthz', timeout=4).close()" ]
       interval: 15s
       timeout: 5s
       retries: 5
 
   parser:
     <<: *app-image
-    command: ["python", "-m", "app.collection"]
+    command: [ "python", "-m", "app.collection" ]
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -91,7 +91,7 @@ services:
 
   ai:
     <<: *app-image
-    command: ["python", "-m", "app.ai_worker"]
+    command: [ "python", "-m", "app.ai_worker" ]
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -113,7 +113,7 @@ services:
 
   telegram:
     <<: *app-image
-    command: ["python", "-m", "app.telegram_worker"]
+    command: [ "python", "-m", "app.telegram_worker" ]
     restart: on-failure
     depends_on:
       postgres:
@@ -146,7 +146,7 @@ services:
   email:
     <<: *app-image
     restart: on-failure
-    command: ["python", "-m", "app.email_worker"]
+    command: [ "python", "-m", "app.email_worker" ]
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -162,7 +162,7 @@ services:
 
   cleanup:
     <<: *app-image
-    command: ["python", "-m", "app.cleanup_worker"]
+    command: [ "python", "-m", "app.cleanup_worker" ]
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -182,7 +182,7 @@ services:
     volumes:
       - elasticsearch-data:/usr/share/elasticsearch/data
     healthcheck:
-      test: ["CMD", "curl", "-fsS", "http://localhost:9200/_cluster/health?wait_for_status=yellow&timeout=5s"]
+      test: [ "CMD", "curl", "-fsS", "http://localhost:9200/_cluster/health?wait_for_status=yellow&timeout=5s" ]
       interval: 10s
       timeout: 7s
       retries: 12

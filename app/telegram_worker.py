@@ -2,6 +2,9 @@
 
 import asyncio
 import logging
+import os
+import signal
+from contextlib import AsyncExitStack
 from html import escape
 from re import fullmatch
 
@@ -20,9 +23,13 @@ from aiogram.exceptions import (
 from aiogram.types import LinkPreviewOptions
 from aiogram.utils.token import TokenValidationError
 from aiohttp import ClientConnectorError
+from aiohttp_socks import ProxyConnectionError, ProxyError, ProxyTimeoutError
 from psycopg import Error
 
-from config import LOG_LEVEL, TELEGRAM_BOT_TOKEN, TELEGRAM_CHANNEL_ID, TELEGRAM_CHANNEL_NAME, TELEGRAM_CHANNEL_URL
+from config import (
+    LOG_LEVEL, TELEGRAM_BOT_TOKEN, TELEGRAM_CHANNEL_ID, TELEGRAM_CHANNEL_NAME,
+    TELEGRAM_CHANNEL_URL, TELEGRAM_PROXY,
+)
 
 from .database import connect_async, try_lock_async
 from .footnotes import attach_footnotes
@@ -46,7 +53,27 @@ def format_post(row):
     return "\n\n".join(paragraphs)
 
 
-async def claim(db):
+async def has_pending(db):
+    # Preserve the existing freshness policy at admission, even across a long VPN outage.
+    await db.execute(
+        """
+        UPDATE news n SET telegram_vpn_pending = true FROM raw_news r
+        WHERE r.id = n.raw_news_id AND r.checked AND r.is_ecom AND NOT n.is_posted
+          AND NOT n.telegram_vpn_pending AND n.telegram_next_attempt_at <= now()
+          AND r.published_at BETWEEN now() - interval '24 hours' AND now()
+        """
+    )
+    cursor = await db.execute(
+        """
+        SELECT 1 FROM news n JOIN raw_news r ON r.id = n.raw_news_id
+        WHERE r.checked AND r.is_ecom AND NOT n.is_posted
+          AND n.telegram_vpn_pending AND n.telegram_next_attempt_at <= now() LIMIT 1
+        """
+    )
+    return await cursor.fetchone() is not None
+
+
+async def claim(db, via_vpn=False):
     cursor = await db.execute(
         """
         WITH candidate AS (
@@ -54,12 +81,14 @@ async def claim(db):
             FROM news n JOIN raw_news r ON r.id = n.raw_news_id
             WHERE r.checked AND r.is_ecom AND NOT n.is_posted
               AND n.telegram_next_attempt_at <= now()
-              AND r.published_at BETWEEN now() - interval '24 hours' AND now()
+              AND n.telegram_vpn_pending = %s
+              AND (n.telegram_vpn_pending OR r.published_at BETWEEN now() - interval '24 hours' AND now())
             ORDER BY n.id LIMIT 1 FOR UPDATE OF n SKIP LOCKED
         )
         UPDATE news n SET telegram_next_attempt_at = NULL
         FROM candidate c WHERE n.id = c.id RETURNING c.*
-        """
+        """,
+        (via_vpn,),
     )
     return await cursor.fetchone()
 
@@ -72,8 +101,8 @@ async def defer(db, news_id, delay):
     return delay
 
 
-async def publish_next(db, bot, channel):
-    row = await claim(db)
+async def publish_next(db, bot, channel, vpn=None):
+    row = await claim(db, via_vpn=vpn is not None)
     if row is None:
         return POLL_SECONDS
 
@@ -85,6 +114,13 @@ async def publish_next(db, bot, channel):
             parse_mode="HTML",
             link_preview_options=LinkPreviewOptions(is_disabled=True),
         )
+    except (ProxyConnectionError, ProxyTimeoutError, ProxyError) as error:
+        if vpn:
+            vpn.invalidate()
+        delay = POLL_SECONDS if vpn else RETRY_SECONDS
+        logger.warning("Ошибка подключения к прокси Telegram для news_id=%s (%s). Повтор через %s с.",
+                       news_id, type(error).__name__, delay)
+        return await defer(db, news_id, delay)
     except TelegramRetryAfter as error:
         logger.warning("Telegram ограничил частоту отправки для news_id=%s", news_id)
         return await defer(db, news_id, max(1, error.retry_after))
@@ -97,7 +133,12 @@ async def publish_next(db, bot, channel):
             return await defer(db, news_id, RETRY_SECONDS)
         logger.warning("Telegram отклонил публикацию news_id=%s. Запись требует проверки.", news_id)
         return 0
-    except (TelegramAPIError, ClientDecodeError) as error:
+    except (TelegramAPIError, ClientDecodeError, OSError) as error:
+        if vpn and isinstance(error, (TelegramNetworkError, ClientDecodeError, OSError)):
+            vpn.invalidate()
+            if not bot.session.started:
+                logger.warning("Обрыв VPN до отправки news_id=%s (%s)", news_id, type(error).__name__)
+                return await defer(db, news_id, POLL_SECONDS)
         if isinstance(error, TelegramNetworkError) and isinstance(error.__cause__, ClientConnectorError):
             logger.warning("Не удалось подключиться к Telegram для news_id=%s", news_id)
             return await defer(db, news_id, RETRY_SECONDS)
@@ -107,24 +148,47 @@ async def publish_next(db, bot, channel):
 
     logger.info("Telegram подтвердил news_id=%s, message_id=%s", news_id, message.message_id)
     await db.execute(
-        "UPDATE news SET is_posted = true, telegram_message_id = %s WHERE id = %s",
+        "UPDATE news SET is_posted = true, telegram_vpn_pending = false, telegram_message_id = %s WHERE id = %s",
         (message.message_id, news_id),
     )
     return 0
 
 
-async def run(bot, channel):
-    async with bot:
-        while True:
+async def publish_via_vpn(db, vpn, channel):
+    if not await has_pending(db):
+        return POLL_SECONDS
+    async with vpn.lease() as bot:
+        if bot is None:
+            return POLL_SECONDS
+        return await publish_next(db, bot, channel, vpn)
+
+
+async def run(bot, channel, vpn=None):
+    stop = asyncio.Event()
+    loop = asyncio.get_running_loop()
+    for sig in (signal.SIGTERM, signal.SIGINT):
+        loop.add_signal_handler(sig, stop.set)
+    async with AsyncExitStack() as stack:
+        if vpn:
+            stack.push_async_callback(vpn.close)
+        else:
+            await stack.enter_async_context(bot)
+        while not stop.is_set():
             delay = POLL_SECONDS
             try:
                 async with await connect_async() as db:
                     async with try_lock_async(db, TELEGRAM_LOCK) as acquired:
                         if acquired:
-                            delay = await publish_next(db, bot, channel)
+                            if vpn:
+                                delay = await publish_via_vpn(db, vpn, channel)
+                            else:
+                                delay = await publish_next(db, bot, channel)
             except Error:
                 logger.exception("Ошибка PostgreSQL при публикации в Telegram")
-            await asyncio.sleep(delay)
+            try:
+                await asyncio.wait_for(stop.wait(), delay)
+            except TimeoutError:
+                pass
 
 
 def main():
@@ -135,8 +199,30 @@ def main():
     if not TELEGRAM_BOT_TOKEN or not fullmatch(r"@[a-zA-Z0-9_]{1,32}|-[1-9][0-9]{0,15}", TELEGRAM_CHANNEL_ID):
         raise SystemExit("Укажите токен бота и TELEGRAM_CHANNEL_ID в формате @username или отрицательного ID.")
     channel = int(TELEGRAM_CHANNEL_ID) if TELEGRAM_CHANNEL_ID.startswith("-") else TELEGRAM_CHANNEL_ID
+    mode = os.getenv("TELEGRAM_VPN_MODE", "off").strip().lower()
+    if mode == "on_demand":
+        from .telegram_vpn import Settings, VPN, profiles
+        from aiogram.utils.token import validate_token
+
+        try:
+            validate_token(TELEGRAM_BOT_TOKEN)
+        except TokenValidationError:
+            raise SystemExit("Некорректный формат TELEGRAM_BOT_TOKEN.") from None
+        if TELEGRAM_PROXY:
+            raise SystemExit("Очистите TELEGRAM_PROXY при использовании on_demand")
+        vpn = VPN(Settings.from_env(), profiles(), TELEGRAM_BOT_TOKEN)
+        asyncio.run(run(None, channel, vpn))
+        return
+    if mode != "off":
+        raise SystemExit("TELEGRAM_VPN_MODE должен быть off или on_demand")
     try:
-        bot = Bot(TELEGRAM_BOT_TOKEN, session=AiohttpSession(timeout=15))
+        session = AiohttpSession(timeout=15, proxy=TELEGRAM_PROXY)
+    except ValueError:
+        raise SystemExit("Проверьте TELEGRAM_PROXY. Пример формата — socks5://host:1080") from None
+    if TELEGRAM_PROXY:
+        logger.info("Для публикации в Telegram включён прокси.")
+    try:
+        bot = Bot(TELEGRAM_BOT_TOKEN, session=session)
     except TokenValidationError:
         raise SystemExit("Некорректный формат TELEGRAM_BOT_TOKEN.") from None
     asyncio.run(run(bot, channel))

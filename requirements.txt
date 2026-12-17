@@ -1,13 +1,11 @@
+-r requirements-telegram.txt
 aiofiles==25.1.0
-aiogram==3.26.0
 aiohappyeyeballs==2.6.1
-aiohttp==3.13.3
 aiosignal==1.4.0
 annotated-types==0.7.0
 APScheduler==3.11.2
 asttokens==3.0.1
 attrs==25.4.0
-beautifulsoup4==4.14.3
 blinker==1.9.0
 bs4==0.0.2
 certifi==2026.1.4
@@ -52,12 +50,10 @@ propcache==0.4.1
 ptyprocess==0.7.0
 pure_eval==0.2.3
 pycparser==3.0
-pydantic==2.12.5
 pydantic_core==2.41.5
 Pygments==2.19.2
 pyparsing==3.2.5
 python-dateutil==2.9.0.post0
-python-dotenv>=1,<2
 requests==2.32.5
 six==1.17.0
 soupsieve==2.8.3
@@ -75,4 +71,3 @@ wcwidth==0.6.0
 Werkzeug==3.1.5
 wheel==0.45.1
 yarl==1.23.0
-psycopg[binary]>=3.3,<4

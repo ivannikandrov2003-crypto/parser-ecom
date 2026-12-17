@@ -13,7 +13,7 @@ WORKDIR /opt/parser-ecom
 RUN apt-get update && apt-get install -y --no-install-recommends curl ca-certificates libatomic1 \
     && rm -rf /var/lib/apt/lists/*
 
-COPY requirements.txt ./
+COPY requirements.txt requirements-telegram.txt ./
 RUN python -m pip install --no-cache-dir --disable-pip-version-check --timeout 60 -r requirements.txt
 
 COPY docker/russian-trusted-root-ca.crt ./

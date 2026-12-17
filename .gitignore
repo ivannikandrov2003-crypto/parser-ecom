@@ -209,3 +209,8 @@ __marimo__/
 
 
 *.db
+
+# Private VPN profiles and credentials
+/vpn/*
+
+!/vpn/profiles.example.json

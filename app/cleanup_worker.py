@@ -20,7 +20,9 @@ async def clean(db):
             removed = await db.execute(
                 """
                 WITH deleted AS (
-                    DELETE FROM news WHERE created_at <= now() - make_interval(days => %s) RETURNING id
+                    DELETE FROM news WHERE created_at <= now() - make_interval(days => %s)
+                      AND NOT (telegram_vpn_pending AND NOT is_posted AND telegram_next_attempt_at IS NOT NULL)
+                    RETURNING id
                 )
                 INSERT INTO search_outbox (news_id, operation)
                 SELECT id, 'delete' FROM deleted

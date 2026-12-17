@@ -1,0 +1,5 @@
+[
+  {"file": "nl-1.vless", "priority": 10},
+  {"file": "de-1.conf", "priority": 10},
+  {"file": "fi-1.ovpn", "priority": 20}
+]

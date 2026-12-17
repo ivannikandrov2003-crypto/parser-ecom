@@ -56,13 +56,13 @@ def check_source(source, routes, now, all_routes):
 
 def main():
     arguments = argparse.ArgumentParser(description=__doc__)
-    arguments.add_argument("sources", nargs="*", help="Названия источников из config.py")
-    arguments.add_argument("--all-routes", action="store_true", help="Проверить также запасные способы")
+    arguments.add_argument("sources", nargs="*", help="Source names from config.py")
+    arguments.add_argument("--all-routes", action="store_true", help="Also check fallback methods")
     options = arguments.parse_args()
     sources = source_routes()
     for name in options.sources:
         if name not in sources:
-            arguments.error(f"Неизвестный источник: {name}")
+            arguments.error(f"Unknown source: {name}")
     names = options.sources or sources
     now = datetime.now(timezone.utc)
     with ThreadPoolExecutor(max_workers=6) as pool:

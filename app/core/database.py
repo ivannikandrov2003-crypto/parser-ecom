@@ -1,4 +1,4 @@
-"""Подключение к PostgreSQL и применение версионных миграций."""
+"""PostgreSQL connection and versioned migration runner."""
 
 import logging
 import os
@@ -67,7 +67,7 @@ def migrate():
             if path.name == "005_source_footnotes.sql":
                 backfill_source_footnotes(db)
             db.execute("INSERT INTO schema_migrations (name) VALUES (%s)", (path.name,))
-            logging.info("Применена миграция %s", path.name)
+            logging.info("Applied migration %s", path.name)
 
 
 if __name__ == "__main__":

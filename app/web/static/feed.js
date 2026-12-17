@@ -16,7 +16,7 @@ try {
         showStatus(message, state);
     }
 } catch {
-    // Обновление остаётся доступным при отключённом хранилище браузера.
+    // Refresh stays available when browser storage is disabled.
 }
 
 refresh.addEventListener("click", async () => {
@@ -75,7 +75,7 @@ function rememberResult(message, state) {
     try {
         sessionStorage.setItem(resultKey, JSON.stringify({ message, state }));
     } catch {
-        // Переход к началу ленты доступен без временного хранилища.
+        // Returning to the top of the feed works without temporary storage.
     }
     window.location.assign(refresh.dataset.feed);
 }

@@ -1,4 +1,4 @@
-"""Синхронный клиент GigaChat Lite для классификации новостей."""
+"""Synchronous GigaChat Lite client for news classification."""
 
 import logging
 from base64 import b64encode
@@ -46,7 +46,7 @@ def _topic_hints(title: str, text: str) -> str:
 
 
 class GigaChatError(RuntimeError):
-    """Ошибка настройки, запроса или ответа GigaChat."""
+    """GigaChat configuration, request or response error."""
 
     def __init__(self, message: str, status_code: int | None = None) -> None:
         super().__init__(message)
@@ -54,11 +54,11 @@ class GigaChatError(RuntimeError):
 
 
 class GigaChatResponseError(GigaChatError):
-    """Ответ модели не соответствует контракту классификации."""
+    """The model response does not match the classification contract."""
 
 
 class _TemporaryGigaChatError(GigaChatError):
-    """Сбой GigaChat, при котором запрос можно повторить."""
+    """A GigaChat failure that may be retried."""
 
 
 class Classification(BaseModel):
@@ -72,16 +72,16 @@ class Classification(BaseModel):
     def validate_result(self):
         if not self.is_ecom:
             if self.text is not None or self.keywords:
-                raise ValueError("Для нерелевантной новости ожидаются null и пустой список")
+                raise ValueError("A non-relevant story expects null and an empty list")
             return self
         if not self.text or not self.text.strip() or not 1 <= len(self.keywords) <= NEWS_MAX_KEYWORDS:
-            raise ValueError("Для e-commerce нужны выжимка и ключевые слова")
+            raise ValueError("An e-commerce story needs a summary and keywords")
         self.text = self.text.strip()
         terms = {}
         for value in self.keywords:
             term = " ".join(value.split())
             if not term or len(term) > 120:
-                raise ValueError("Некорректное ключевое слово")
+                raise ValueError("Invalid keyword")
             terms.setdefault(term.casefold(), term)
         self.keywords = list(terms.values())
         return self
@@ -95,13 +95,13 @@ CLASSIFICATION_RESPONSE_FORMAT = {
 
 
 class GigaChatClient:
-    """Кэширует токен OAuth на время жизни клиента."""
+    """Caches the OAuth token for the client's lifetime."""
 
     def __init__(self) -> None:
         if not GIGACHAT_CLIENT_ID.strip() or not GIGACHAT_CLIENT_SECRET.strip():
-            raise GigaChatError("Укажите GIGACHAT_CLIENT_ID и GIGACHAT_CLIENT_SECRET в .env")
+            raise GigaChatError("Set GIGACHAT_CLIENT_ID and GIGACHAT_CLIENT_SECRET in .env")
         if not GIGACHAT_SCOPE.strip():
-            raise GigaChatError("Укажите GIGACHAT_SCOPE в .env")
+            raise GigaChatError("Set GIGACHAT_SCOPE in .env")
 
         credentials = f"{GIGACHAT_CLIENT_ID}:{GIGACHAT_CLIENT_SECRET}".encode()
         self._basic_token = b64encode(credentials).decode("ascii")
@@ -111,7 +111,7 @@ class GigaChatClient:
         self._expires_at = 0.0
 
     def close(self) -> None:
-        """Закрывает HTTP-сессию клиента."""
+        """Closes the client's HTTP session."""
         self._session.close()
 
     def classify(self, title: str, text: str, *, is_feed_excerpt: bool = False) -> Classification:
@@ -126,7 +126,7 @@ class GigaChatClient:
             message = f"Заголовок: {title}\n\nТекст: {article}"
         if hints:
             message = f"Найденные признаки тематики: {hints}\n\n{message}"
-        # Lite получает запрос со схемой результата, без параметров reasoning.
+        # Lite receives the request with a result schema and no reasoning parameters.
         response = self._authorized_post(
             "chat/completions",
             {
@@ -192,7 +192,7 @@ class GigaChatClient:
         except (KeyError, IndexError, TypeError):
             choice = None
         if not isinstance(choice, dict):
-            raise GigaChatResponseError("Ответ GigaChat не содержит классификацию")
+            raise GigaChatResponseError("GigaChat response does not contain a classification")
 
         finish_reason = choice.get("finish_reason")
         if finish_reason not in ("stop", "length", "blacklist", "error", "function_call"):
@@ -204,7 +204,7 @@ class GigaChatClient:
             f"total_tokens={total_tokens if type(total_tokens) is int else 'unknown'}"
         )
         if finish_reason in ("length", "blacklist", "error"):
-            raise GigaChatResponseError(f"GigaChat прервал генерацию ({diagnostics})")
+            raise GigaChatResponseError(f"GigaChat stopped generating ({diagnostics})")
         try:
             content = choice["message"]["content"]
             if isinstance(content, str):
@@ -215,13 +215,13 @@ class GigaChatClient:
         except ValidationError as error:
             reasons = ", ".join(item["type"] for item in error.errors(include_input=False))
             raise GigaChatResponseError(
-                f"GigaChat вернул некорректную классификацию ({reasons}, {diagnostics})"
+                f"GigaChat returned an invalid classification ({reasons}, {diagnostics})"
             ) from None
         except (KeyError, TypeError):
-            raise GigaChatResponseError(f"Ответ GigaChat не содержит классификацию ({diagnostics})") from None
+            raise GigaChatResponseError(f"GigaChat response does not contain a classification ({diagnostics})") from None
 
     def _get_token(self, rejected_token: str | None = None) -> str:
-        """Обновляет токен перед истечением срока или после отказа API."""
+        """Refreshes the token before expiry or after an API rejection."""
         with self._token_lock:
             if (
                 self._access_token
@@ -237,20 +237,20 @@ class GigaChatClient:
             token = response.get("access_token")
             expires_at = response.get("expires_at")
             if not isinstance(token, str) or not token.strip() or type(expires_at) is not int:
-                raise GigaChatError("GigaChat OAuth вернул некорректный токен или срок действия")
-            # OAuth может сообщать Unix-время в секундах или миллисекундах.
+                raise GigaChatError("GigaChat OAuth returned an invalid token or expiry")
+            # OAuth may report Unix time in seconds or milliseconds.
             if expires_at >= 10**12:
                 expires_at_seconds = expires_at / 1000
             else:
                 expires_at_seconds = float(expires_at)
             if expires_at_seconds <= time():
-                raise GigaChatError("GigaChat OAuth вернул просроченный токен")
+                raise GigaChatError("GigaChat OAuth returned an expired token")
             self._access_token = token
             self._expires_at = expires_at_seconds
             return token
 
     def _authorized_post(self, endpoint: str, payload: dict[str, Any]) -> dict[str, Any]:
-        """Повторяет запрос с новым токеном один раз после HTTP 401."""
+        """Retries the request once with a fresh token after HTTP 401."""
         url = f"{API_URL}/{endpoint}"
         token = self._get_token()
         try:
@@ -276,7 +276,7 @@ class GigaChatClient:
         form: dict[str, str] | None = None,
         payload: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
-        """Отправляет запрос GigaChat и повторяет временные сбои."""
+        """Sends a GigaChat request and retries temporary failures."""
         headers = {"Authorization": authorization, "Accept": "application/json"}
         if form is not None:
             headers["RqUID"] = str(uuid4())
@@ -291,29 +291,29 @@ class GigaChatClient:
                 allow_redirects=False,
             )
         except requests.exceptions.SSLError:
-            raise GigaChatError("Не удалось проверить TLS GigaChat. Проверьте GIGACHAT_CA_BUNDLE") from None
+            raise GigaChatError("Failed to verify the GigaChat TLS certificate. Check GIGACHAT_CA_BUNDLE") from None
         except (requests.Timeout, requests.ConnectionError):
-            raise _TemporaryGigaChatError(f"Сетевой сбой при запросе GigaChat к {url}") from None
+            raise _TemporaryGigaChatError(f"Network failure on the GigaChat request to {url}") from None
         except requests.RequestException:
-            raise GigaChatError(f"Не удалось отправить запрос GigaChat к {url}") from None
+            raise GigaChatError(f"Failed to send the GigaChat request to {url}") from None
         except OSError:
-            raise GigaChatError("Не удалось прочитать сертификаты GigaChat. Проверьте GIGACHAT_CA_BUNDLE") from None
+            raise GigaChatError("Failed to read the GigaChat certificates. Check GIGACHAT_CA_BUNDLE") from None
 
         status = response.status_code
         if status in {408, 429} or 500 <= status < 600:
-            raise _TemporaryGigaChatError(f"GigaChat ответил HTTP {status} на запрос к {url}", status)
+            raise _TemporaryGigaChatError(f"GigaChat answered HTTP {status} for {url}", status)
         if url == OAUTH_URL and status in {400, 401, 403}:
-            raise GigaChatError(f"GigaChat OAuth ответил HTTP {status}. Проверьте ключи и scope в .env", status)
+            raise GigaChatError(f"GigaChat OAuth answered HTTP {status}. Check the keys and scope in .env", status)
         if status == 402 and payload is not None:
             model = payload["model"]
-            raise GigaChatError(f"Для модели {model} недоступны токены. Проверьте лимит в кабинете GigaChat.", status)
+            raise GigaChatError(f"No tokens available for model {model}. Check the limit in the GigaChat dashboard.", status)
         if not 200 <= status < 300:
-            raise GigaChatError(f"GigaChat ответил HTTP {status} на запрос к {url}", status)
+            raise GigaChatError(f"GigaChat answered HTTP {status} for {url}", status)
         response_error = GigaChatResponseError if payload is not None else GigaChatError
         try:
             result = response.json()
         except ValueError:
-            raise response_error(f"GigaChat вернул некорректный JSON для {url}") from None
+            raise response_error(f"GigaChat returned invalid JSON for {url}") from None
         if not isinstance(result, dict):
-            raise response_error(f"GigaChat вернул неожиданный формат ответа для {url}")
+            raise response_error(f"GigaChat returned an unexpected response format for {url}")
         return result

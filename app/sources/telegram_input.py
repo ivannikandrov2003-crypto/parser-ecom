@@ -56,7 +56,7 @@ class TDLib:
             if message["@type"] == "updateAuthorizationState":
                 self.state = message["authorization_state"]
             return message
-        raise FetchError("TDLib: истекло время ожидания ответа")
+        raise FetchError("TDLib: response timed out")
 
     def request(self, method, **params):
         request_id = self.send(method, **params)
@@ -69,7 +69,7 @@ class TDLib:
                     retry = None
                     if code == 429:
                         retry = datetime.now(timezone.utc) + timedelta(minutes=30)
-                    raise FetchError(f"TDLib: {method}, код {code}", retry_at=retry)
+                    raise FetchError(f"TDLib: {method}, code {code}", retry_at=retry)
                 return result
 
     def authorize(self, *, interactive=False):
@@ -150,7 +150,7 @@ def preview_articles(source, channel, content):
         if body and date:
             articles.append(post(source, f"https://t.me/{channel}/{path[1]}", date, body))
     if not articles:
-        raise FetchError("Telegram: в публичной ленте нет доступных текстовых постов")
+        raise FetchError("Telegram: no readable text posts in the public feed")
     return articles[::-1]
 
 
@@ -161,12 +161,12 @@ def client():
     if not api_id and not api_hash:
         return None
     if not api_id.isdecimal() or not api_hash:
-        raise FetchError("TDLib: заполните TDLIB_API_ID и TDLIB_API_HASH")
+        raise FetchError("TDLib: set TDLIB_API_ID and TDLIB_API_HASH")
     directory = Path(os.getenv("TDLIB_SESSION_DIR") or Path.home() / ".local/state/parser-ecom/tdlib")
     try:
         return TDLib(int(api_id), api_hash, directory)
     except (ImportError, OSError):
-        raise FetchError("TDLib: не удалось загрузить библиотеку или открыть каталог сессии") from None
+        raise FetchError("TDLib: failed to load the library or open the session directory") from None
 
 
 def get_telegram_updates(source, channel, cutoff, *, preview=False):
@@ -174,7 +174,7 @@ def get_telegram_updates(source, channel, cutoff, *, preview=False):
         with CLIENT_LOCK:
             telegram = client()
         if telegram is None:
-            raise FetchError("TDLib: отсутствуют TDLIB_API_ID и TDLIB_API_HASH")
+            raise FetchError("TDLib: TDLIB_API_ID and TDLIB_API_HASH are missing")
         return telegram.articles(source, channel, cutoff or datetime.now(timezone.utc) - timedelta(hours=24))
     page = fetch_page(f"https://t.me/s/{channel}")
     return preview_articles(source, channel, page.content)
@@ -184,10 +184,10 @@ def main():
     try:
         telegram = client()
         if telegram is None:
-            raise FetchError("Заполните TDLIB_API_ID и TDLIB_API_HASH")
+            raise FetchError("Set TDLIB_API_ID and TDLIB_API_HASH")
         try:
             telegram.authorize(interactive=True)
-            print("Сессия TDLib готова.")
+            print("TDLib session is ready.")
         finally:
             telegram.request("close")
             deadline = monotonic() + 10

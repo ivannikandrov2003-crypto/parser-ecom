@@ -64,4 +64,4 @@ class ClassificationTest(unittest.IsolatedAsyncioTestCase):
         params = db.execute.call_args.args[1]
         self.assertEqual(params[1:], (1, True, article["id"], article["claim_token"]))
         self.assertIn("json_invalid", logs.output[0])
-        self.assertIn("требует проверки", logs.output[1])
+        self.assertIn("requires review", logs.output[1])

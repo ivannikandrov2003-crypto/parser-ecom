@@ -274,8 +274,8 @@ class Tunnel:
             if not proc.returncode:
                 # Only report whether a handshake occurred. Never log peer keys.
                 if any(int(line.split()[-1]) for line in output.splitlines() if line.strip()):
-                    return ", WireGuard handshake был"
-                return ", WireGuard handshake отсутствует"
+                    return ", WireGuard handshake present"
+                return ", WireGuard handshake missing"
         except (OSError, ValueError):
             pass
         return ""

@@ -26,13 +26,13 @@ class Settings:
     @classmethod
     def from_env(cls):
         if os.getenv("TELEGRAM_VPN_FAIL_CLOSED", "true").lower() != "true":
-            raise SystemExit("Режим on_demand требует TELEGRAM_VPN_FAIL_CLOSED=true")
+            raise SystemExit("on_demand mode requires TELEGRAM_VPN_FAIL_CLOSED=true")
         values = []
         for name, default in (("IDLE_TIMEOUT", 60), ("CONNECT_TIMEOUT", 20),
                               ("HEALTHCHECK_INTERVAL", 30), ("MAX_RETRIES", 3), ("COOLDOWN", 120)):
             value = os.getenv("TELEGRAM_VPN_" + name, str(default))
             if not value.isdecimal() or int(value) < 1:
-                raise SystemExit(f"TELEGRAM_VPN_{name} должен быть положительным целым числом")
+                raise SystemExit(f"TELEGRAM_VPN_{name} must be a positive integer")
             values.append(int(value))
         return cls(*values)
 
@@ -54,7 +54,7 @@ def profiles(directory=Path("/vpn")):
     try:
         manifest = directory / "profiles.json"
         if not manifest.is_file():
-            logger.error("Нет /vpn/profiles.json. Отправка заблокирована до настройки и перезапуска.")
+            logger.error("Missing /vpn/profiles.json. Sending is blocked until configured and restarted.")
             return []
         entries = json.loads(manifest.read_text())
         if not isinstance(entries, list):
@@ -69,10 +69,10 @@ def profiles(directory=Path("/vpn")):
         if len({p.path for p in result}) != len(result):
             raise ValueError
         if not result:
-            logger.error("Список VPN пуст. Отправка заблокирована до настройки и перезапуска.")
+            logger.error("The VPN list is empty. Sending is blocked until configured and restarted.")
         return result
     except (OSError, KeyError, ValueError, TypeError, AttributeError):
-        raise SystemExit("Проверьте /vpn/profiles.json и уникальность имён профилей") from None
+        raise SystemExit("Check /vpn/profiles.json and profile name uniqueness") from None
 
 
 class VPN:
@@ -94,7 +94,7 @@ class VPN:
                 profile.failures += 1
                 profile.retry_at = monotonic() + self.settings.cooldown
             await stack.aclose()
-            logger.info("VPN отключён (%s)", profile.path.name)
+            logger.info("VPN disconnected (%s)", profile.path.name)
 
     async def expire(self):
         await asyncio.sleep(self.settings.idle)
@@ -127,7 +127,7 @@ class VPN:
                 profile = min(available, key=Profile.rank)
                 tunnel = Tunnel(profile.path, self.token)
                 self.active = profile, tunnel, AsyncExitStack()
-            stage = "запуск туннеля"
+            stage = "tunnel startup"
             try:
                 async with asyncio.timeout(self.settings.connect):
                     if tunnel.bot is None:
@@ -142,7 +142,7 @@ class VPN:
                     self.checked = monotonic()
                     profile.latency = self.checked - start
                     profile.failures = max(0, profile.failures - 1)
-                    logger.info("VPN %s, запуск %.2f с, Telegram getMe %.2f с",
+                    logger.info("VPN %s, startup %.2f s, Telegram getMe %.2f s",
                                 profile.path.name, profile.setup, profile.latency)
                     return tunnel.bot
             except asyncio.CancelledError:
@@ -150,7 +150,7 @@ class VPN:
                 raise
             except Exception as error:
                 status = await tunnel.handshake_status() if profile.path.suffix == ".conf" else ""
-                logger.warning("VPN %s недоступен на этапе %s (%s%s)",
+                logger.warning("VPN %s unavailable at stage %s (%s%s)",
                                profile.path.name, stage, error_chain(error), status)
                 await self.disconnect(failed=True)
         return None
@@ -161,7 +161,7 @@ class VPN:
         # including the idle timer, shutdown and a second concurrent send.
         async with self.lock:
             if self.closed:
-                raise RuntimeError("VPN закрыт")
+                raise RuntimeError("VPN is closed")
             if self.idle_task:
                 self.idle_task.cancel()
                 self.idle_task = None
@@ -180,7 +180,7 @@ async def check_connection():
 
     logging.basicConfig(level=LOG_LEVEL)
     if not TELEGRAM_BOT_TOKEN:
-        raise SystemExit("Задайте TELEGRAM_BOT_TOKEN")
+        raise SystemExit("Set TELEGRAM_BOT_TOKEN")
     from .telegram_worker import create_bot, vpn_enabled
 
     if not vpn_enabled():
@@ -188,15 +188,15 @@ async def check_connection():
             try:
                 await bot.get_me()
             except Exception as error:
-                raise SystemExit(f"Telegram getMe не пройден ({error_chain(error)})") from None
-        logger.info("Telegram getMe выполнен, VPN выключен")
+                raise SystemExit(f"Telegram getMe check failed ({error_chain(error)})") from None
+        logger.info("Telegram getMe succeeded, VPN is off")
         return
 
     vpn = VPN(Settings.from_env(), profiles(), TELEGRAM_BOT_TOKEN)
     try:
         async with vpn.lease() as bot:
             if bot is None:
-                raise SystemExit("Проверка VPN не пройдена")
+                raise SystemExit("VPN check failed")
     finally:
         await vpn.close()
 

@@ -66,7 +66,7 @@ def prepare_article(entry, *, render=False):
                         if isinstance(node.get("articleBody"), str) and node["articleBody"].strip()), "")
         text = article or extract(html, url=page.url or entry.url, include_comments=False)
         if not text or not text.strip():
-            raise FetchError("Не удалось извлечь текст статьи")
+            raise FetchError("Failed to extract article text")
         return PreparedArticle(text.strip(), html, published_at=entry.published_at or article_date(soup))
     except FetchError:
         excerpt = entry.excerpt.strip()

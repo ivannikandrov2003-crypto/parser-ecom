@@ -1,4 +1,4 @@
-"""Независимый сбор свежих исходных новостей."""
+"""Independent collection of fresh source news."""
 
 import asyncio
 import logging
@@ -40,7 +40,7 @@ async def collect_route(db, source, route, now):
     deferred = await cooldown.fetchone()
     if deferred:
         result.deferred_sources = 1
-        logger.info("Источник %s отложен до %s", source, deferred["retry_at"])
+        logger.info("Source %s deferred until %s", source, deferred["retry_at"])
         return result
 
     try:
@@ -55,7 +55,7 @@ async def collect_route(db, source, route, now):
                 (feed, error.retry_at),
             )
         result.failed_sources = 1
-        logger.warning("Не удалось прочитать %s через %s: %s", source, route.method, error)
+        logger.warning("Failed to read %s via %s: %s", source, route.method, error)
         return result
 
     for entry in entries:
@@ -74,13 +74,13 @@ async def collect_route(db, source, route, now):
             article = await asyncio.to_thread(prepare_article, entry, render=route.method == "playwright")
         except FetchError as error:
             result.failed_articles += 1
-            logger.warning("Не удалось собрать %s: %s", url, error)
+            logger.warning("Failed to collect %s: %s", url, error)
             continue
         if article.published_at is None or not cutoff <= article.published_at <= now:
             result.skipped_date += 1
             continue
         if article.is_excerpt:
-            logger.info("Используем анонс RSS для %s", url)
+            logger.info("Using the RSS excerpt for %s", url)
         notes = await asyncio.to_thread(extract_footnotes, article.text, entry.title, article.html)
         inserted = await db.execute(
             """
@@ -95,7 +95,7 @@ async def collect_route(db, source, route, now):
                 result.collected_excerpts += 1
         else:
             result.duplicates += 1
-    logger.info("Источник %s: сохранено %s, ошибок загрузки %s",
+    logger.info("Source %s: saved %s, load failures %s",
                 source, result.collected, result.failed_articles)
     return result
 
@@ -169,7 +169,7 @@ async def run_once(*, force=False):
             "UPDATE collection_job SET state = %s, finished_at = now(), result = %s WHERE id = 1",
             ("failed" if failed else "done", Jsonb(asdict(result))),
         )
-        logger.info("Сбор завершён: %s", result)
+        logger.info("Collection finished: %s", result)
         return True
 
 
@@ -178,14 +178,14 @@ async def run():
         try:
             await run_once()
         except Error:
-            logger.exception("Ошибка PostgreSQL при сборе")
+            logger.exception("PostgreSQL error during collection")
         await asyncio.sleep(5)
 
 
 def main():
     logging.basicConfig(level=LOG_LEVEL)
     if REFRESH_INTERVAL_MINUTES <= 0:
-        raise ValueError("REFRESH_INTERVAL_MINUTES должен быть положительным")
+        raise ValueError("REFRESH_INTERVAL_MINUTES must be positive")
     asyncio.run(run())
 
 

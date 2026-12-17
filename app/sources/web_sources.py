@@ -94,7 +94,7 @@ def browser_page(url, *, link_pattern=None):
     try:
         from playwright.sync_api import Error, TimeoutError, sync_playwright
     except ImportError:
-        raise FetchError("Playwright: установите зависимости парсера") from None
+        raise FetchError("Playwright dependencies are not installed") from None
 
     executable = os.getenv("PLAYWRIGHT_CHROMIUM_EXECUTABLE") or None
     with BROWSER_SLOTS:
@@ -107,7 +107,7 @@ def browser_page(url, *, link_pattern=None):
                                in {"image", "font", "media"} else route.continue_())
                     response = page.goto(url, wait_until="domcontentloaded", timeout=10_000)
                     if response is None:
-                        raise FetchError(f"Playwright: нет HTTP-ответа от {url}")
+                        raise FetchError(f"Playwright: no HTTP response from {url}")
                     _check_status(response.status, url, response.headers.get("retry-after"))
                     if link_pattern:
                         try:
@@ -129,7 +129,7 @@ def browser_page(url, *, link_pattern=None):
                 finally:
                     browser.close()
         except TimeoutError:
-            raise FetchError(f"Playwright: тайм-аут при загрузке {url}") from None
+            raise FetchError(f"Playwright: timed out loading {url}") from None
         except Error as error:
             message = str(error).splitlines()[0]
             raise FetchError(f"Playwright: {message}") from None
@@ -179,5 +179,5 @@ def get_html_updates(source, url, pattern, *, render=False):
         page = fetch_page(url)
     articles = html_entries(source, page, pattern)
     if not articles:
-        raise FetchError(f"{source}: нет ссылок на публикации по шаблону {pattern}")
+        raise FetchError(f"{source}: no article links match the pattern {pattern}")
     return articles

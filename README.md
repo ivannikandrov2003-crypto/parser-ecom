@@ -1,95 +1,108 @@
 # parser-ecom
 
-Локальная веб-версия собирает свежие новости из RSS, с новостных страниц и из публичных Telegram-каналов. GigaChat 2 Lite (`GigaChat-2`) за один запрос определяет тему, пишет выжимку и выделяет ключевые слова. Ответ запрашивается по JSON-схеме. Elasticsearch ищет дубликаты по этим словам через BM25. PostgreSQL хранит исходники, результаты обработки и готовые новости для веб-ленты.
+Self-hosted news pipeline: collects fresh e-commerce news from RSS, public HTML sections and Telegram channels, classifies them with GigaChat, removes duplicates via Elasticsearch BM25, stores everything in PostgreSQL and serves a web feed. Processed news is also published to a Telegram channel and optionally emailed as a digest.
 
-## Запуск веб-версии
+## Quick start
 
-1. Запустите Docker и подготовьте `.env` по образцу `.env.example`. Для классификации заполните `GIGACHAT_CLIENT_ID`, `GIGACHAT_CLIENT_SECRET` и при необходимости `GIGACHAT_SCOPE`.
-2. Выполните команды из каталога проекта.
-
-   ```sh
-   docker compose up -d --build
-   docker compose ps -a
-   ```
-
-3. Откройте [ленту](http://127.0.0.1:8000/) и нажмите «Обновить». Веб-страница показывает ход сбора и число исходников, которые ждут обработки. Первый сбор также запускается автоматически при старте воркера.
+Requires Docker. Create `.env` from `.env.example` and set `GIGACHAT_CLIENT_ID`, `GIGACHAT_CLIENT_SECRET` (and `GIGACHAT_SCOPE` if needed) for classification.
 
 ```sh
-docker compose logs -f parser ai telegram email cleanup
-docker compose exec parser python bot.py
-docker compose down
+docker compose up -d --build
+docker compose ps -a
 ```
 
-Веб-адрес по умолчанию доступен с локального компьютера. Для размещения на сервере настройте HTTPS и авторизацию для ручного запуска через обратный прокси. Пароли из образца предназначены для локального теста. PostgreSQL и Elasticsearch работают во внутренней сети Compose. Локальный оверлей `docker-compose.local.yml` дополнительно открывает Elasticsearch только на интерфейсе обратной петли.
+Open the [feed](http://127.0.0.1:8000/) and press "Refresh". The first collection also starts automatically.
 
-Если Docker Hub недоступен, запустите сборку через зеркало:
+## Commands
+
+All Compose commands run from the project directory.
+
+```sh
+# Lifecycle
+docker compose up -d --build
+docker compose ps -a
+docker compose down
+
+# Logs (services: parser, ai, telegram, email, cleanup)
+docker compose logs -f parser ai telegram email cleanup
+
+# Manual one-shot collection
+docker compose exec parser python bot.py
+
+# TDLib authorization for Telegram channel collection
+docker compose stop parser
+docker compose run --rm --no-deps parser python -m app.sources.telegram_input
+docker compose up -d parser
+
+# Telegram delivery check (getMe only, no publishing)
+docker compose stop telegram
+docker compose run --rm --no-deps --build telegram python -m app.delivery.telegram_vpn
+docker compose up -d telegram
+```
+
+Local (non-Docker) entry points:
+
+```sh
+python bot.py                              # one-shot collection
+python -m app.pipeline.collection          # collection scheduler loop
+python -m app.ai.ai_worker                 # classification + search queue
+python -m app.delivery.telegram_worker     # Telegram publisher
+python -m app.delivery.email_worker        # email digest
+python -m app.maintenance.cleanup_worker   # retention cleanup
+python -m app.core.database                # apply migrations
+python -m app.pipeline.source_audit --all-routes   # check sources without DB writes
+```
+
+If Docker Hub is unreachable, build via a mirror:
 
 ```sh
 APP_PYTHON_IMAGE=mirror.gcr.io/library/python:3.14-slim \
 POSTGRES_IMAGE=mirror.gcr.io/library/postgres:17 docker compose up -d --build
 ```
 
+## Configuration
+
+Everything is configured via `.env` (see `.env.example`):
+
+- **App**: `APP_PORT`, `LOG_LEVEL`, `ADMIN_USERNAME`, `ADMIN_PASSWORD`
+- **AI**: `GIGACHAT_CLIENT_ID`, `GIGACHAT_CLIENT_SECRET`, `GIGACHAT_SCOPE`, `AI_POLL_SECONDS`
+- **Telegram delivery**: `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHANNEL_ID`, `PROXY_URL`/`TELEGRAM_PROXY`, `TELEGRAM_VPN_MODE` and `TELEGRAM_VPN_*` timeouts
+- **Telegram collection (TDLib)**: `TDLIB_API_ID`, `TDLIB_API_HASH`, `TDLIB_SESSION_DIR`
+- **Email**: `EMAIL_SENDER`, `EMAIL_PASSWORD`, `EMAIL_RECIPIENT`, `SMTP_SERVER`, `SMTP_PORT`
+- **Pipeline tuning**: `REFRESH_INTERVAL_MINUTES`, `NEWS_RETENTION_DAYS`, `NEWS_DUPLICATE_SCORE`, `NEWS_DUPLICATE_MIN_MATCHES`, `NEWS_MAX_KEYWORDS`, `NEWS_SEARCH_INDEX`
+
+Sources (RSS feeds, HTML sections, Telegram channels) and e-commerce keywords live in `config.py`.
+
 ## API
 
-- `GET /api/news?limit=20&offset=0` возвращает уникальные, прошедшие обработку новости от новых к старым.
-- `GET /api/news/{id}` возвращает одну новость.
-- `POST /api/refresh` ставит сбор в очередь и отвечает кодом `202`.
-- `GET /api/refresh` показывает состояние сбора, очереди AI и режим Telegram.
-- `GET /docs` открывает документацию FastAPI.
+- `GET /api/news?limit=20&offset=0` — unique processed news, newest first
+- `GET /api/news/{id}` — one news item
+- `POST /api/refresh` — queue a collection (`202`)
+- `GET /api/refresh` — collection, AI queue and Telegram status
+- `GET /docs` — FastAPI documentation
 
-## Админ-панель
+## Admin panel
 
-Панель на `/admin/` показывает состояние сбора, число источников, последние новости и комментарии. Из панели можно поставить сбор в очередь.
+`/admin/` shows collection state, source count, recent news and comments, and can queue a collection. Set `ADMIN_PASSWORD` to enable it (`ADMIN_USERNAME` overrides the `admin` login). Auth is HTTP Basic against PostgreSQL — no Redis needed; use HTTPS when exposed.
 
-Задайте `ADMIN_PASSWORD` в `.env`, чтобы включить панель. Логин по умолчанию — `admin`, его можно заменить через `ADMIN_USERNAME`. Браузер запрашивает эти данные при входе. При доступе с другой машины используйте HTTPS. Панель использует PostgreSQL проекта и HTTP Basic, поэтому отдельный Redis для сеансов не нужен.
+Admins create editor profiles at `/admin/editors`. Editors sign in at `/admin/` and can edit the title and text of published news at `/admin/feed/`; edits appear in the public feed.
 
-Администратор создаёт профили в разделе «Редакторы» на `/admin/editors`. Редактор входит на `/admin/` со своими логином и паролем. Администратор и редактор могут изменить заголовок и текст опубликованной в ленте новости на `/admin/feed/`. Правки видны в публичной ленте и используются при копировании текста. Создание редакторов и запуск сбора из панели доступны администратору.
+## Telegram delivery
 
-## Сбор из открытых источников
+Add the bot as a channel admin with posting rights, then set `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHANNEL_ID` (`@username` or negative numeric ID) and run `docker compose up -d --build`.
 
-RSS, список HTML-страниц и публичные каналы заданы в `config.py`. Сборщик пробует RSS, открытый новостной раздел и затем настроенные для источника запасные способы. Playwright используется для выбранных сайтов, где список или текст может загружаться через JavaScript. Docker-образ включает Chromium. При локальном запуске установите его командой `python -m playwright install chromium`. Для уже установленного Chromium или Chrome можно указать путь к исполняемому файлу в `PLAYWRIGHT_CHROMIUM_EXECUTABLE`.
+By default `TELEGRAM_VPN_MODE=off`: the worker uses `PROXY_URL` (falling back to `TELEGRAM_PROXY`) without VPN profiles, e.g. `PROXY_URL=socks5://user:password@proxy.example.com:1080`. URL-encode special characters in credentials. With both empty, the connection is direct. Over HTTP/SOCKS5 the worker verifies Telegram with `getMe` at startup and after network errors; while the check fails it does not take records from the queue.
 
-Для публичных Telegram-каналов сборщик использует TDLib при наличии авторизованной сессии. Публичный веб-просмотр служит запасным способом. Для авторизации заполните `TDLIB_API_ID` и `TDLIB_API_HASH` в `.env` своими данными с [my.telegram.org](https://my.telegram.org/). Локально запустите `python -m app.telegram_input` и введите данные входа в терминале. Сессия сохраняется в `~/.local/state/parser-ecom/tdlib`. Путь можно изменить через `TDLIB_SESSION_DIR`.
+Only unique processed news published by sources within the last 24 hours is sent. Telegram records `telegram_message_id` and sets `is_posted=true` after confirmation. Unconfirmed sends stay flagged for manual review instead of risking duplicates.
 
-В Docker сессия сохраняется в томе `tdlib-session`. После сборки образа авторизуйтесь в том же томе:
+### MTProxy
 
-```sh
-docker compose stop parser
-docker compose run --rm --no-deps parser python -m app.telegram_input
-docker compose up -d parser
-```
+A `https://t.me/proxy?server=…&port=…&secret=…` or `tg://proxy?…` link in `PROXY_URL` switches delivery to MTProto via Telethon (16-byte hex secrets, `dd` prefix supported; fake-TLS `ee` links are not). Set `API_ID`/`API_HASH` from [my.telegram.org](https://my.telegram.org/apps), or reuse `TDLIB_API_ID`/`TDLIB_API_HASH`. There is no direct-connection fallback. Check sign-in without publishing via the `app.delivery.telegram_vpn` command above.
 
-Для проверки списка источников и пробной загрузки публикаций без записи в базу запустите `python -m app.source_audit --all-routes`. Команда выдаёт по строке JSON на источник. Значение `within_24h` показывает, попадает ли проверенная публикация в окно обычного сбора.
+### On-demand VPN
 
-## Публикация в Telegram
-
-Добавьте бота администратором своего канала с правом публиковать сообщения. В `.env` задайте `TELEGRAM_BOT_TOKEN` и `TELEGRAM_CHANNEL_ID` (например, `@my_channel` или числовой ID со знаком минус). Примените настройки командой `docker compose up -d --build`.
-
-По умолчанию VPN выключен (`TELEGRAM_VPN_MODE=off`). Воркер и проверка `python -m app.telegram_vpn` используют `PROXY_URL` без чтения VPN-профилей. Для совместимости при пустом `PROXY_URL` используется `TELEGRAM_PROXY`. Для отправки через прокси укажите в `.env` одну строку, например `PROXY_URL=socks5://user:password@proxy.example.com:1080` или `PROXY_URL=http://proxy.example.com:8080`. Спецсимволы в логине и пароле кодируйте в формате URL (например, `@` как `%40`). Если обе переменные пусты, подключение прямое. Настройка действует только на отправку и проверку подключения бота. Сбор новостей из каналов не меняется. После изменения выполните `docker compose up -d --build telegram`.
-
-При работе через HTTP или SOCKS5 воркер проверяет связь с Telegram вызовом `getMe` при запуске и после сетевых ошибок. Пока проверка не проходит, воркер не забирает записи из очереди. Сбой до передачи HTTP-заголовков допускает повтор через 60 секунд. После начала передачи запроса потеря ответа требует сверки с каналом. В журнал попадают типы ошибок без адресов и токенов.
-
-Воркер `telegram` отправляет уникальные обработанные новости, опубликованные источниками за последние 24 часа. После подтверждения Telegram он записывает `telegram_message_id` и ставит `is_posted=true`. При ограничении частоты воркер ждёт указанное Telegram время. Если исход отправки нельзя подтвердить, воркер оставляет запись на проверку, чтобы избежать дубля. Такие записи доступны по условию `NOT is_posted AND telegram_next_attempt_at IS NULL`.
-
-### MTProxy для публикации в Telegram
-
-При выключенном VPN ссылка `https://t.me/proxy?server=…&port=…&secret=…` или `tg://proxy?…` в `PROXY_URL` переключает отправку на MTProto через Telethon. Поддерживаются 16-байтные ключи в hex и ключи с префиксом `dd`. Fake TLS (`ee` с доменом) не поддерживается. Для HTTP, SOCKS5 и прямого подключения используется прежний Bot API.
-
-В локальном `.env` задайте параметры приложения с [my.telegram.org](https://my.telegram.org/apps) и полный URL провайдера. Если уже заполнены `TDLIB_API_ID` и `TDLIB_API_HASH`, можно использовать их, оставив `API_ID` и `API_HASH` пустыми.
-
-```dotenv
-TELEGRAM_VPN_MODE=off
-API_ID=
-API_HASH=
-PROXY_URL="https://t.me/proxy?server=proxy.example.org&port=8443&secret=REPLACE_ME"
-```
-
-Используются существующие `TELEGRAM_BOT_TOKEN` и `TELEGRAM_CHANNEL_ID`. Авторизация бота хранится в памяти процесса отдельно от сессии сбора новостей. При отказе MTProxy прямого подключения нет. Проверить вход без публикации можно командой `docker compose run --rm --no-deps --build telegram python -m app.telegram_vpn`. Для применения настроек к воркеру выполните `docker compose up -d --build telegram`.
-
-### VPN по требованию для Bot API
-
-1. Положите конфигурации провайдера в `vpn/`. Скопируйте `vpn/profiles.example.json` в `vpn/profiles.json`, укажите имена файлов и приоритеты. Один файл соответствует одному серверу. Можно добавить несколько серверов каждого типа. Используйте имена без секретов, они видны в журнале. Профили, ключи и пароли исключены из Git и контекста сборки. Каталог подключается только для чтения.
-2. Укажите в `.env` следующие настройки. На Linux и macOS переменная `COMPOSE_FILE` подключает отдельную конфигурацию контейнера. Если запускаете Compose с явным `-f`, укажите оба файла в том же порядке.
+1. Put provider configs in `vpn/`, copy `vpn/profiles.example.json` to `vpn/profiles.json` and list file names with priorities. Supported profiles: VLESS (`.vless` link or Xray `.json`), WireGuard (`.conf`), OpenVPN client (`.ovpn`). Profiles and secrets are git- and build-context-excluded; the directory is mounted read-only.
+2. Set in `.env` (on Linux/macOS `COMPOSE_FILE` picks up the VPN overlay; with an explicit `-f` pass both files in order):
 
 ```dotenv
 COMPOSE_FILE=docker-compose.yml:docker-compose.vpn.yml
@@ -103,53 +116,37 @@ TELEGRAM_VPN_COOLDOWN=120
 TELEGRAM_VPN_DNS=1.1.1.1
 ```
 
-3. Для первого запуска и применения миграции выполните `docker compose up -d --build`. После замены профилей достаточно `docker compose restart telegram`. Следите за подключениями через `docker compose logs -f telegram`. Запуск с реальными ключами и очередью приведёт к публикации новостей.
+3. Apply with `docker compose up -d --build`; after profile changes `docker compose restart telegram` is enough. Watch `docker compose logs -f telegram`.
 
-Для проверки без публикации остановите воркер, чтобы освободить файл профиля. Проверка вызывает только Telegram `getMe`, не читает очередь и завершает работу с ненулевым кодом при ошибке.
+Only the `telegram` container gets `NET_ADMIN` and `/dev/net/tun`; do not use host networking. In `on_demand` mode env proxies are ignored and `FAIL_CLOSED=true` is required: with an empty profile list or all profiles failing, nothing is sent. News admitted with `telegram_vpn_pending=true` survives the 24h window until handled. If logs show `WireGuard handshake missing`, check the server's UDP port, keys and Endpoint; if the handshake happened but `TunnelDNSError` appears, check DNS and the profile's AllowedIPs.
 
-```bash
-docker compose stop telegram
-docker compose run --rm --no-deps --build telegram python -m app.telegram_vpn
+## Email digest
+
+Set `EMAIL_SENDER`, `EMAIL_PASSWORD` (an app password for Yandex) and `EMAIL_RECIPIENT`; defaults are `smtp.yandex.ru:587` with STARTTLS (`SMTP_SERVER`/`SMTP_PORT` to override). At the start of each hour the `email` worker mails a digest of `raw_news` matched by the configured keywords, with sources, links and full article text, then marks `email_sent_at`. SMTP failures retry after a minute.
+
+## Collection sources
+
+`config.py` defines RSS feeds (`SOURCES`), public HTML news sections (`HTML_SOURCES`, with `PLAYWRIGHT_SOURCES` rendered via Chromium/Playwright) and public Telegram channels (`TELEGRAM_INPUT_CHANNELS`). Each source tries its routes in order: RSS → HTML → Playwright, TDLib → public web preview.
+
+For Telegram channels the collector uses TDLib when authorized (authorize once with `python -m app.sources.telegram_input`; the session persists in `~/.local/state/parser-ecom/tdlib` or the `tdlib-session` volume). The public web preview is the fallback. Locally install Chromium with `python -m playwright install chromium`; set `PLAYWRIGHT_CHROMIUM_EXECUTABLE` to reuse an existing browser.
+
+To audit sources without touching the database:
+
+```sh
+python -m app.pipeline.source_audit --all-routes
 ```
 
-Если в журнале есть `WireGuard handshake отсутствует`, проверьте доступность UDP-порта сервера, ключи и Endpoint. Если обмен ключами состоялся, а в цепочке есть `TunnelDNSError`, проверьте DNS и AllowedIPs профиля. При сбое запроса к `TELEGRAM_VPN_DNS` бот повторяет запрос через первый IPv4 DNS из профиля WireGuard или через тот же сервер, если в профиле нет DNS. Оба запроса идут через туннель. После успешной проверки запустите воркер командой `docker compose up -d telegram`.
+It prints one JSON line per source; `within_24h` shows whether a checked publication falls inside the normal 24-hour collection window.
 
-Поддерживаемые профили
+## Publication format
 
-- **VLESS**. Файл `.vless` с одной ссылкой `vless://` (TCP/raw, WS, gRPC с TLS или REALITY) или `.json` с исходящим соединением Xray. Из полного JSON выбирается первый VLESS outbound. Маршруты и прямые выходы провайдера не импортируются. Xray слушает SOCKS5 на `127.0.0.1:10808` внутри контейнера.
-- **WireGuard**. Файл `.conf` с адресом IPv4, ключами, Endpoint и AllowedIPs, покрывающими Telegram и DNS (обычно `0.0.0.0/0`). Требуется поддержка WireGuard в ядре Linux. Хуки wg-quick не исполняются.
-- **OpenVPN**. Клиентский `.ovpn` для TUN с IPv4, встроенными сертификатами или файлами в том же каталоге. Для `auth-user-pass` без имени файла положите логин и пароль двумя строками в `vpn/credentials.txt`. Для разных учётных записей задайте имя файла в каждом профиле. Поддерживается ограниченный набор клиентских директив. Скрипты и плагины запрещены. Маршруты провайдера не применяются.
+The GigaChat summary starts with the event itself, usually 1–3 sentences. The feed appends the source name linked to the article; original footnotes are listed below; the last line is the channel signature (`TELEGRAM_CHANNEL_NAME`/`TELEGRAM_CHANNEL_USERNAME`). The copy button produces formatted text for editors that accept rich text.
 
-Только контейнер `telegram` получает `NET_ADMIN` и `/dev/net/tun`. Не используйте сетевой режим хоста. Для WireGuard и OpenVPN сокеты Bot API и DNS привязаны к `tg0`, отдельная таблица маршрутизации выбирается по исходящему интерфейсу. Укажите доступный через туннель IPv4 DNS-сервер, если провайдер блокирует внешние резолверы. FastAPI, PostgreSQL, сборщик и другие сервисы используют обычную сеть. Проверка TLS остаётся включённой.
+## Storage and deduplication
 
-Воркер отмечает подходящие новости в таблице `news` до подключения. Для первой отправки он проверяет `getMe`, затем повторяет проверку перед отправкой, если прошло 30 секунд. Во время простоя проверок нет. Через 60 секунд после последней операции туннель закрывается. Время задаётся в секундах. На подключение и проверку одного профиля вместе даётся 20 секунд. За цикл проверяются до трёх профилей. После неудачи профиль исключается на 120 секунд. При выборе сначала учитываются накопленные сбои, затем приоритет (меньше лучше), затем время ответа и запуска. Статистика хранится в памяти процесса.
-
-В режиме `on_demand` прокси из окружения игнорируется. В этом режиме обязателен `FAIL_CLOSED=true`. При пустом списке или отказе всех профилей отправки нет. Уже принятые в очередь записи с `telegram_vpn_pending=true` и заданным временем повтора сохраняются даже после 24 часов и исключены из плановой очистки до обработки. В режиме `off` такие записи нельзя отправить напрямую. Обрыв до начала HTTP-запроса допускает повтор. При потере ответа после начала запроса требуется сверка с каналом во избежание дублей. Предыдущие записи на ручной проверке автоматически не повторяются.
-
-## Рассылка по почте
-
-В `.env` задайте `EMAIL_SENDER`, `EMAIL_PASSWORD` (для Яндекса — пароль приложения) и `EMAIL_RECIPIENT`. По умолчанию используется `smtp.yandex.ru:587` с STARTTLS. Для другого SMTP-сервера задайте `SMTP_SERVER` и `SMTP_PORT`. Примените настройки командой `docker compose up -d --build`.
-
-В начале часа воркер `email` собирает дайджест из `raw_news`. Как и в прежней рассылке, он отбирает новости по ключевым словам в исходном заголовке. В письме есть источники, ссылки и полный сохранённый текст статей. Для рассылки подходят публикации за последние 24 часа, собранные до начала текущего часа. Воркер работает независимо от GigaChat и записывает `email_sent_at` после подтверждения SMTP. После ошибки SMTP повторяет попытку через минуту.
-
-## Формат публикации
-
-Новая выжимка начинается с события и обычно занимает 1–3 предложения. В конце текста лента ставит «, —» и название источника со ссылкой на статью. Примечания из оригинала выводятся ниже. Последняя строка — ⚡️ и название своего канала.
-
-Кнопка «Скопировать» переносит пост с кликабельными названиями в редакторы, принимающие форматированный текст. При копировании обычного текста адреса остаются видимыми рядом с названиями. По умолчанию подпись — «⚡️ Новости e-commerce» со ссылкой на [@hikollegi_lite](https://t.me/hikollegi_lite). Текст подписи задаётся через `TELEGRAM_CHANNEL_NAME`, ссылка — через `TELEGRAM_CHANNEL_USERNAME`.
-
-## Хранение и дедупликация
-
-Парсер запускает сбор каждые 30 минут по умолчанию. Интервал отсчитывается от начала последнего сбора, включая ручной. Если предыдущий сбор ещё идёт, новый проход ждёт его завершения. И кнопка «Обновить», и автоматический сбор принимают новости за последние 24 часа по дате публикации. Записи без даты публикации и с датой в будущем пропускаются. На обычный HTTP-запрос отводится до 5 секунд. Playwright отдельно ждёт загрузки страницы и появления содержимого. При сбое парсер пробует следующую запись или запасной способ сбора.
-
-Лента новостей «Известий» читается через системный `curl`, который входит в Docker-образ. После HTTP 429 следующий запрос к этой ленте или другому источнику откладывается до `Retry-After`, а при отсутствии заголовка — на 30 минут. Если статья недоступна, для источников из `RSS_EXCERPT_SOURCES` парсер может сохранить содержательный анонс из RSS. Такие новости отмечаются в ленте пометкой «По анонсу RSS».
-
-Источники, включая [RSS CNews «Все новости»](https://www.cnews.ru/inc/rss/news.xml), и словарь e-commerce заданы в `config.py`. Совпадения в заголовке и тексте подсказывают GigaChat тематику. Статьи без совпадений тоже проходят классификацию. AI забирает исходники из PostgreSQL и повторяет обработку после временных ошибок. Первый некорректный ответ классификации переводит исходник в «Требуют проверки». В журнале AI видны ID исходника, причина завершения генерации и расход токенов, когда API их сообщает.
-
-Перед вставкой в `news` и при повторной индексации после ошибки воркер сравнивает публикацию с уже принятыми новостями, даты публикации которых отличаются не более чем на 48 часов. Совпадения выжимок или нормализованных заголовков из трёх и более слов достаточно для определения дубля. Для похожих заголовков нужны минимум пять общих слов, две общие пары соседних слов, коэффициент Дайса от 0,70 и два общих слова длиной от четырёх символов в выжимках. Различия в числах или словах «не» и «без» исключают такое совпадение.
-
-Если совпадения нет, Elasticsearch ищет по ключевым фразам GigaChat за весь срок хранения. Настройки `NEWS_DUPLICATE_SCORE` и `NEWS_DUPLICATE_MIN_MATCHES` относятся к этому этапу. В `raw_news.duplicate_score` сохраняется 1 для точного совпадения, коэффициент Дайса для похожих заголовков или оценка Elasticsearch.
-
-Уникальная новость становится доступна в веб-ленте после подтверждённой индексации. PostgreSQL хранит отдельные задания индексации и удаления. После сбоя повтор откладывается только для задания с ошибкой, а новая статья остаётся с `checked=false` до успешной проверки и индексации. Очистка запускается каждый час. Уникальная новость хранится 30 дней от создания, свободный исходник — 30 дней от получения. Исходник, на который ссылается уникальная новость, хранится как минимум до её удаления.
-
-Новая веб-лента заполняется из PostgreSQL по мере сбора и обработки. Старые документы Elasticsearch из прежней версии автоматически в неё не импортируются. Поиск использует отдельный индекс `ecom-keywords-v1`.
+- The parser collects every `REFRESH_INTERVAL_MINUTES` (default 30) from the start of the last run, manual or automatic; a new pass waits for a running one. Both manual and scheduled collection accept publications from the last 24 hours by publication date.
+- A plain HTTP fetch has a 5-second timeout; Playwright waits separately for page load and content.
+- On HTTP 429 the feed is deferred until `Retry-After` (or 30 minutes). When an article is unavailable, sources in `RSS_EXCERPT_SOURCES` may keep the RSS excerpt, marked "По анонсу RSS" in the feed. The Izvestia feed is read via the system `curl` bundled in the image.
+- Classification: GigaChat returns a JSON-schema response with topic verdict, summary and keywords. The first malformed response marks the item "requires review". The AI worker retries after temporary errors; logs include the item id, finish reason and token usage.
+- Dedup: before inserting into `news` and when re-indexing after a failure, the worker compares against accepted news published within ±48 hours — identical summaries or normalized titles of 3+ words are duplicates; similar titles need ≥5 shared words, ≥2 shared adjacent word pairs, Dice ≥ 0.70 and ≥2 shared words of length ≥4 in the summaries, with digit/negation mismatches excluded. Otherwise Elasticsearch BM25 over GigaChat keywords decides (`NEWS_DUPLICATE_SCORE`, `NEWS_DUPLICATE_MIN_MATCHES`).
+- A unique news item appears in the feed only after confirmed indexing. PostgreSQL keeps separate index/delete jobs in `search_outbox`; retries back off per job while new articles stay `checked=false` until verified. Cleanup runs hourly: unique news is kept 30 days from creation, free source items 30 days from receipt, and a source referenced by a unique news item is kept until that item is deleted.

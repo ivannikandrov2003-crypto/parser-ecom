@@ -1,4 +1,4 @@
-"""Асинхронная доставка изменений из PostgreSQL в Elasticsearch."""
+"""Async delivery of PostgreSQL changes to Elasticsearch."""
 
 import logging
 import re
@@ -50,8 +50,8 @@ def normalized_words(header):
 
 
 def title_score(left, right):
-    """Коэффициент Дайса по словам с проверкой совпадающих пар слов."""
-    # Не объединяем похожие заголовки с разными цифрами или отрицанием.
+    """Word-level Dice coefficient with matching word-pair checks."""
+    # Do not merge similar titles that differ in digits or negation.
     def facts(words):
         return {w for w in words if w in {"не", "без"} or any(c.isdigit() for c in w)}
 
@@ -65,7 +65,7 @@ def title_score(left, right):
 
 
 async def find_duplicate(db, elastic, candidate):
-    # Сравниваем близкие по времени публикации даже при нехватке ключевых фраз.
+    # Compare publications close in time even when keyword phrases are scarce.
     cursor = await db.execute(
         """
         SELECT n.id, r.header, r.ai_summary
@@ -88,7 +88,7 @@ async def find_duplicate(db, elastic, candidate):
             return row["id"], 1.0
         score = title_score(words, other)
         if score and (best is None or score > best[1]):
-            # Для неточного совпадения требуем подтверждение в выжимках.
+            # For a fuzzy match, require confirmation in the summaries.
             shared = set(normalized_words(summary)) & set(normalized_words(row["ai_summary"] or ""))
             if sum(len(word) >= 4 for word in shared) >= 2:
                 best = row["id"], score
@@ -118,7 +118,7 @@ async def find_duplicate(db, elastic, candidate):
         track_total_hits=False,
     )
     if response.get("timed_out"):
-        raise SearchError("Elasticsearch не завершил поиск дубликатов")
+        raise SearchError("Elasticsearch did not finish the duplicate search")
     hits = response["hits"]["hits"]
     if not hits:
         return None
@@ -154,7 +154,7 @@ async def mark_duplicate(db, raw_news_id, duplicate, *, news_id=None):
             """,
             (*duplicate, raw_news_id),
         )
-    logger.info("Дубликат raw_news_id=%s, news_id=%s, оценка=%s", raw_news_id, *duplicate)
+    logger.info("Duplicate raw_news_id=%s, news_id=%s, score=%s", raw_news_id, *duplicate)
 
 
 async def delete_document(db, elastic, news_id):
@@ -225,7 +225,7 @@ async def index_document(db, elastic, job, *, fresh):
         if job["operation"] == "index":
             await db.execute("UPDATE raw_news SET checked = true WHERE id = %s", (document["raw_news_id"],))
         await db.execute("DELETE FROM search_outbox WHERE news_id = %s", (news_id,))
-    logger.info("Индекс: %s для news_id=%s", job["operation"], news_id)
+    logger.info("Index: %s for news_id=%s", job["operation"], news_id)
 
 
 def retry_delay(attempts):
@@ -257,7 +257,7 @@ async def stage_next(db, elastic):
             """,
             (delay, candidate["raw_news_id"]),
         )
-        logger.warning("Поиск raw_news_id=%s, повтор через %s с: %s", candidate["raw_news_id"], delay, error)
+        logger.warning("Search raw_news_id=%s, retry in %s s: %s", candidate["raw_news_id"], delay, error)
         return True, None
 
 
@@ -298,6 +298,6 @@ async def sync_next(db, elastic):
                 """,
                 (delay, news_id),
             )
-            logger.warning("Индекс: %s для news_id=%s, попытка=%s, повтор через %s с: %s",
+            logger.warning("Index: %s for news_id=%s, attempt=%s, retry in %s s: %s",
                            job["operation"], news_id, job["attempts"] + 1, delay, error)
         return True

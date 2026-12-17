@@ -1,4 +1,4 @@
-"""Данные карточек веб-ленты."""
+"""Web feed card data."""
 
 from zoneinfo import ZoneInfo
 
@@ -12,7 +12,7 @@ NEWS_TEXT_MAX_LENGTH = 4000
 
 
 class NewsCard(BaseModel):
-    """Поля статьи, которые выводятся в ленте."""
+    """Article fields rendered in the feed."""
 
     id: int
     url: AnyHttpUrl
@@ -27,5 +27,5 @@ class NewsCard(BaseModel):
 
     @property
     def display_date(self) -> str:
-        """Форматирует дату публикации по московскому времени."""
+        """Formats the publication date in Moscow time."""
         return self.published_at.astimezone(MOSCOW).strftime("%d.%m.%Y, %H:%M МСК")

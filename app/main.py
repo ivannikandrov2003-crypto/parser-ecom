@@ -1,4 +1,4 @@
-"""Веб-приложение для чтения и обновления новостной ленты."""
+"""Web application for reading and refreshing the news feed."""
 
 import logging
 from contextlib import asynccontextmanager
@@ -36,7 +36,7 @@ if ADMIN_PASSWORD:
 
 @app.exception_handler(Error)
 async def database_failure(request: Request, error: Error) -> JSONResponse:
-    logger.error("Ошибка PostgreSQL при запросе %s", request.url.path, exc_info=error)
+    logger.error("PostgreSQL error while handling %s", request.url.path, exc_info=error)
     return JSONResponse({"detail": "Хранилище новостей недоступно"}, status_code=503)
 
 

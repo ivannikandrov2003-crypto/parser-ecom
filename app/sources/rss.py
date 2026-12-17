@@ -1,4 +1,4 @@
-"""Загрузка и разбор RSS и Atom."""
+"""RSS and Atom feed loading and parsing."""
 
 import logging
 from collections.abc import Mapping
@@ -21,7 +21,7 @@ logger = logging.getLogger(__name__)
 
 @dataclass(frozen=True)
 class FeedArticle:
-    """Публикация из входного источника."""
+    """A publication from an input source."""
 
     source: str
     title: str
@@ -32,7 +32,7 @@ class FeedArticle:
 
 
 class FetchError(RuntimeError):
-    """Ошибка загрузки страницы или чтения ленты."""
+    """Page fetch or feed parsing failure."""
 
     def __init__(self, message: str, *, retry_at: datetime | None = None, status: int | None = None):
         super().__init__(message)
@@ -50,17 +50,17 @@ FETCH_TIMEOUT_SECONDS = 5
 
 
 def fetch_page(url: str) -> requests.Response:
-    """Скачивает RSS или статью одной попыткой с общим тайм-аутом."""
+    """Downloads an RSS feed or article in one attempt with a shared timeout."""
     try:
         response = requests.get(url, impersonate="chrome110", timeout=FETCH_TIMEOUT_SECONDS, max_redirects=5)
     except SSLError:
-        raise FetchError(f"Ошибка проверки TLS для {url}") from None
+        raise FetchError(f"TLS verification failed for {url}") from None
     except Timeout:
-        raise FetchError(f"Загрузка {url} заняла больше {FETCH_TIMEOUT_SECONDS} секунд") from None
+        raise FetchError(f"Loading {url} took longer than {FETCH_TIMEOUT_SECONDS} seconds") from None
     except ConnectionError:
-        raise FetchError(f"Сетевой сбой при загрузке {url}") from None
+        raise FetchError(f"Network failure while loading {url}") from None
     except RequestException as error:
-        raise FetchError(f"Не удалось загрузить {url} (код curl {error.code})") from None
+        raise FetchError(f"Failed to load {url} (curl code {error.code})") from None
 
     _check_status(response.status_code, url, response.headers.get("Retry-After"))
     return response
@@ -83,11 +83,11 @@ def _check_status(status: int, url: str, retry_after: str | None):
             pass
         if retry_at is None:
             retry_at = now + timedelta(minutes=30)
-    raise FetchError(f"HTTP {status} при загрузке {url}", retry_at=retry_at, status=status)
+    raise FetchError(f"HTTP {status} while loading {url}", retry_at=retry_at, status=status)
 
 
 def _fetch_standard_rss(url: str) -> FeedResponse:
-    """Обычный HTTP-запрос к публичной ленте через системный curl."""
+    """Plain HTTP request to a public feed via the system curl."""
     try:
         response = run(
             [
@@ -102,19 +102,19 @@ def _fetch_standard_rss(url: str) -> FeedResponse:
             check=False,
         )
     except TimeoutExpired:
-        raise FetchError(f"Загрузка {url} заняла больше {FETCH_TIMEOUT_SECONDS} секунд") from None
+        raise FetchError(f"Loading {url} took longer than {FETCH_TIMEOUT_SECONDS} seconds") from None
     except OSError:
-        raise FetchError("Для чтения RSS «Известий» нужен системный curl") from None
+        raise FetchError("Reading the Izvestia RSS feed requires the system curl") from None
 
     if response.returncode == 28:
-        raise FetchError(f"Загрузка {url} заняла больше {FETCH_TIMEOUT_SECONDS} секунд")
+        raise FetchError(f"Loading {url} took longer than {FETCH_TIMEOUT_SECONDS} seconds")
     if response.returncode:
-        raise FetchError(f"Не удалось загрузить {url} (код curl {response.returncode})")
+        raise FetchError(f"Failed to load {url} (curl exit code {response.returncode})")
     try:
         status, final_url, retry_after = response.stderr.decode().split("\n", 2)
         status_code = int(status)
     except (UnicodeError, ValueError):
-        raise FetchError(f"Не удалось прочитать HTTP-ответ для {url}") from None
+        raise FetchError(f"Failed to read the HTTP response for {url}") from None
     _check_status(status_code, url, retry_after)
     return FeedResponse(response.stdout, final_url or url)
 
@@ -176,13 +176,13 @@ def _publication_date(item: Tag) -> datetime | None:
 
 
 def get_source_updates(source: str, url: str, *, filter_titles: bool = True) -> list[FeedArticle]:
-    """Возвращает подходящие публикации одной ленты в исходном порядке."""
-    logger.info("Читаем RSS %s", source)
+    """Returns matching publications of one feed in the original order."""
+    logger.info("Reading RSS %s", source)
     response = _fetch_standard_rss(url) if source in RSS_STANDARD_HTTP_SOURCES else fetch_page(url)
     soup = BeautifulSoup(response.content, "xml")
     root = soup.find()
     if root is None or root.name not in {"rss", "feed", "RDF"}:
-        raise FetchError(f"Источник {source} вернул ответ без RSS или Atom")
+        raise FetchError(f"Source {source} returned a response without RSS or Atom")
 
     articles = []
     for item in root.find_all("item") or root.find_all("entry"):
@@ -196,13 +196,13 @@ def get_source_updates(source: str, url: str, *, filter_titles: bool = True) -> 
 
 
 def get_updates(sources: Mapping[str, str]) -> list[dict[str, str]]:
-    """Возвращает совпадения в прежнем формате со ссылкой в поле link."""
+    """Returns matches in the legacy format with the URL in the link field."""
     news = []
     for source, url in sources.items():
         try:
             articles = get_source_updates(source, url)
         except FetchError as error:
-            logger.warning("Ошибка при чтении RSS %s: %s", source, error)
+            logger.warning("Failed to read RSS %s: %s", source, error)
             continue
         news.extend({"source": article.source, "title": article.title, "link": article.url} for article in articles)
         sleep(2)

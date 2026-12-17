@@ -34,7 +34,7 @@ def parse_mtproxy(url):
         secret = "dd" + secret[-32:].lower()
         return server, int(port), secret
     except (KeyError, ValueError):
-        raise SystemExit("Проверьте ссылку MTProxy в PROXY_URL (server, port, secret hex или dd).") from None
+        raise SystemExit("Check the MTProxy link in PROXY_URL (server, port, secret hex or dd).") from None
 
 
 class RetryDelivery(Exception):
@@ -58,7 +58,7 @@ class MTProxyBot:
         if not re.fullmatch(r"[1-9][0-9]{0,9}", api_id) or int(api_id) > 2147483647 or not re.fullmatch(
             r"[0-9a-fA-F]{32}", api_hash
         ):
-            raise SystemExit("Для MTProxy задайте API_ID и API_HASH (или TDLIB_API_ID и TDLIB_API_HASH).")
+            raise SystemExit("For MTProxy set API_ID and API_HASH (or TDLIB_API_ID and TDLIB_API_HASH).")
         self.token = token
         self.client = TelegramClient(
             MemorySession(), int(api_id), api_hash, proxy=proxy,
@@ -81,7 +81,7 @@ class MTProxyBot:
                 await self.client.connect()
             me = await self.client.sign_in(bot_token=self.token)
             if not me or not me.bot or str(me.id) != self.token.split(":", 1)[0]:
-                raise ConnectionError("Telegram не подтвердил бота")
+                raise ConnectionError("Telegram did not confirm the bot")
             self.authorized = True
             return me
 
@@ -101,13 +101,13 @@ class MTProxyBot:
                     raise OSError
                 return Receipt(message.id)
         except (errors.FloodWaitError, errors.SlowModeWaitError, errors.FloodPremiumWaitError) as error:
-            raise RetryDelivery("Ограничение частоты Telegram", error.seconds) from None
+            raise RetryDelivery("Telegram rate limit", error.seconds) from None
         except (errors.UnauthorizedError, errors.ForbiddenError, errors.ChatAdminRequiredError,
                 errors.ChannelPrivateError, errors.ChatWriteForbiddenError):
             self.authorized = False
-            raise RetryDelivery("Проверьте токен, канал и права бота") from None
+            raise RetryDelivery("Check the token, channel and bot permissions") from None
         except Exception as error:
             if not sending:
-                raise RetryDelivery(f"Подключение MTProxy или поиск канала ({type(error).__name__})") from None
-            # После начала RPC нет гарантии, что публикация не состоялась.
-            raise OSError("Telegram не подтвердил отправку через MTProxy") from None
+                raise RetryDelivery(f"MTProxy connection or channel lookup ({type(error).__name__})") from None
+            # Once the RPC has started there is no guarantee the post did not go through.
+            raise OSError("Telegram did not confirm delivery via MTProxy") from None

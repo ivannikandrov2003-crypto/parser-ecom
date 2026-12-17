@@ -9,13 +9,13 @@ load_dotenv()
 ES_URL = os.getenv("ES_URL", "http://127.0.0.1:9200")
 NEWS_RETENTION_DAYS = 30
 
-# ---------- ПАЙПЛАЙН ----------
+# ---------- PIPELINE ----------
 REFRESH_INTERVAL_MINUTES = int(os.getenv("REFRESH_INTERVAL_MINUTES", "30"))
 LOG_LEVEL = os.getenv("LOG_LEVEL", "INFO").upper()
 ADMIN_USERNAME = os.getenv("ADMIN_USERNAME", "").strip() or "admin"
 ADMIN_PASSWORD = os.getenv("ADMIN_PASSWORD", "")
 
-# ---------- ПОЧТА ----------
+# ---------- EMAIL ----------
 EMAIL_SENDER = os.getenv("EMAIL_SENDER", "").strip()
 EMAIL_PASSWORD = os.getenv("EMAIL_PASSWORD", "")
 EMAIL_RECIPIENT = os.getenv("EMAIL_RECIPIENT", "").strip()
@@ -41,9 +41,9 @@ GIGACHAT_CLIENT_ID = os.getenv("GIGACHAT_CLIENT_ID", "")
 GIGACHAT_CLIENT_SECRET = os.getenv("GIGACHAT_CLIENT_SECRET", "")
 GIGACHAT_SCOPE = os.getenv("GIGACHAT_SCOPE", "GIGACHAT_API_PERS")
 GIGACHAT_CA_BUNDLE = os.getenv("GIGACHAT_CA_BUNDLE", "")
-GIGACHAT_CHAT_MODEL = "GigaChat-2"  # Lite, обычная генерация текста.
+GIGACHAT_CHAT_MODEL = "GigaChat-2"  # Lite, regular text generation.
 
-# ---------- ИСТОЧНИКИ RSS ----------
+# ---------- RSS SOURCES ----------
 SOURCES = {
     "Sostav": "https://www.sostav.ru/rss",
     "AdIndex": "https://adindex.ru/news/news.rss",
@@ -71,8 +71,8 @@ SOURCES = {
 RSS_EXCERPT_SOURCES = {"ТАСС", "Известия", "Постмаркетинг", "Т–Ж", "New Retail", "E-Pepper"}
 RSS_STANDARD_HTTP_SOURCES = {"Известия"}
 
-# ---------- ПУБЛИЧНЫЕ НОВОСТНЫЕ РАЗДЕЛЫ ----------
-# Шаблон применяется к пути ссылки внутри раздела.
+# ---------- PUBLIC NEWS SECTIONS ----------
+# The pattern is matched against the path of a link inside the section.
 HTML_SOURCES = {
     "Sostav": ("https://www.sostav.ru/", r"^/publication/[^/]+\.html$"),
     "X5": ("https://www.x5.ru/ru/press-center/press-releases/", r"^/ru/news/[^/]+/?$"),
@@ -117,7 +117,7 @@ PLAYWRIGHT_SOURCES = {
     "Forbes", "Т–Ж", "Лента", "ВинЛаб", "Т-Банк", "Альфа-Банк", "Сбер", "ВТБ", "Магнит", "Metro", "М.Видео",
 }
 
-# ---------- ПУБЛИЧНЫЕ TELEGRAM-КАНАЛЫ ----------
+# ---------- PUBLIC TELEGRAM CHANNELS ----------
 TELEGRAM_INPUT_CHANNELS = {
     "Sostav": "sostav",
     "X5": "x5news",
@@ -142,9 +142,9 @@ TELEGRAM_INPUT_CHANNELS = {
     "Metro": "metroccrus",
 }
 
-# ---------- ТЕМАТИКА E-COMMERCE ----------
+# ---------- E-COMMERCE TOPICS ----------
 ECOM_TOPIC_KEYWORDS = [
-    # Каналы и модели онлайн-торговли
+    # Online sales channels and models
     "e-commerce",
     "ecommerce",
     "ecom",
@@ -174,7 +174,7 @@ ECOM_TOPIC_KEYWORDS = [
     "d2c",
     "b2b-маркетплейс",
     "дропшиппинг",
-    # Площадки и продавцы
+    # Marketplaces and sellers
     "wildberries",
     "вайлдберриз",
     "вайлдберрис",
@@ -215,7 +215,7 @@ ECOM_TOPIC_KEYWORDS = [
     "ретейл-медиа",
     "retail media",
     "продвижение товаров",
-    # Доставка, платежи и сопровождение онлайн-заказов
+    # Delivery, payments and online order fulfillment
     "фулфилмент",
     "фулфиллмент",
     "fulfillment",
@@ -243,7 +243,7 @@ ECOM_TOPIC_KEYWORDS = [
     "трансграничная электронная торговля",
 ]
 
-# Заголовки в старом пайплайне также проверяются по прежним широким признакам.
+# Titles in the legacy pipeline are also checked against the previous broad keywords.
 KEYWORDS = [
     *ECOM_TOPIC_KEYWORDS,
     "ритейл",
@@ -270,7 +270,7 @@ KEYWORDS = [
     "rwb",
 ]
 
-# ---------- НОВЫЙ КОНВЕЙЕР ----------
+# ---------- NEW PIPELINE ----------
 NEWS_SEARCH_INDEX = os.getenv("NEWS_SEARCH_INDEX", "ecom-keywords-v1")
 NEWS_DUPLICATE_SCORE = float(os.getenv("NEWS_DUPLICATE_SCORE", "0.5"))
 NEWS_DUPLICATE_MIN_MATCHES = int(os.getenv("NEWS_DUPLICATE_MIN_MATCHES", "2"))

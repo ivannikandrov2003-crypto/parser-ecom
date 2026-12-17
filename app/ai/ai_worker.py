@@ -1,4 +1,4 @@
-"""Асинхронная классификация и запуск очереди Elasticsearch."""
+"""Async classification and Elasticsearch queue processing."""
 
 import asyncio
 import logging
@@ -54,7 +54,7 @@ async def release_for_retry(db, article, *, invalid_response, minimum_delay=5):
     )
     row = await cursor.fetchone()
     if row and row["classification_failed_at"]:
-        logger.warning("Классификация raw_news_id=%s требует проверки", article["id"])
+        logger.warning("Classification of raw_news_id=%s requires review", article["id"])
 
 
 async def save_classification(db, article, *, is_ecom, summary, keywords):
@@ -69,7 +69,7 @@ async def save_classification(db, article, *, is_ecom, summary, keywords):
     )
     if not updated.rowcount:
         return
-    logger.info("Классификация raw_news_id=%s, попытка=%s, ecom=%s",
+    logger.info("Classification raw_news_id=%s, attempt=%s, ecom=%s",
                 article["id"], article["attempts"], is_ecom)
 
 
@@ -86,7 +86,7 @@ async def classify_next(db, giga):
             db, article, is_ecom=result.is_ecom, summary=result.text, keywords=result.keywords,
         )
     except GigaChatError as error:
-        logger.warning("Классификация raw_news_id=%s, попытка=%s: %s", article["id"], article["attempts"], error)
+        logger.warning("Classification raw_news_id=%s, attempt=%s: %s", article["id"], article["attempts"], error)
         provider_unavailable = error.status_code in {400, 401, 402, 403, 404, 422, 429}
         await release_for_retry(
             db, article, invalid_response=isinstance(error, GigaChatResponseError),
@@ -105,7 +105,7 @@ async def run_queue(run_next, *args):
                 while await run_next(db, *args):
                     pass
         except Error:
-            logger.exception("Ошибка PostgreSQL в очереди %s", run_next.__name__)
+            logger.exception("PostgreSQL error in the %s queue", run_next.__name__)
         except GigaChatError:
             delay = max(delay, 30)
         await asyncio.sleep(delay)
@@ -129,7 +129,7 @@ async def run():
 def main():
     logging.basicConfig(level=LOG_LEVEL)
     if AI_POLL_SECONDS <= 0 or not 1 <= NEWS_DUPLICATE_MIN_MATCHES <= NEWS_MAX_KEYWORDS:
-        raise ValueError("Проверьте настройки ожидания AI и количества ключевых слов")
+        raise ValueError("Check the AI poll interval and keyword count settings")
     asyncio.run(run())
 
 

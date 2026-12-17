@@ -1,4 +1,4 @@
-"""Публикация свежих обработанных новостей в Telegram."""
+"""Publication of fresh processed news to Telegram."""
 
 import asyncio
 import logging
@@ -111,8 +111,8 @@ async def publish_next(db, bot, channel, vpn=None):
             await bot.get_me()
         except (TelegramAPIError, ClientDecodeError, OSError, ProxyConnectionError, ProxyTimeoutError, ProxyError) as error:
             delay = max(1, error.retry_after) if isinstance(error, TelegramRetryAfter) else RETRY_SECONDS
-            logger.warning("Проверка Telegram getMe через прокси не прошла (%s). "
-                           "Очередь не изменена. Повтор через %s с.", error_chain(error), delay)
+            logger.warning("Telegram getMe check via proxy failed (%s). "
+                           "Queue unchanged. Retry in %s s.", error_chain(error), delay)
             return delay
         proxy.needs_check = False
 
@@ -129,7 +129,7 @@ async def publish_next(db, bot, channel, vpn=None):
             link_preview_options=LinkPreviewOptions(is_disabled=True),
         )
     except RetryDelivery as error:
-        logger.warning("%s для news_id=%s. Повтор через %s с.", error, news_id, error.seconds)
+        logger.warning("%s for news_id=%s. Retry in %s s.", error, news_id, error.seconds)
         return await defer(db, news_id, error.seconds)
     except (ProxyConnectionError, ProxyTimeoutError, ProxyError) as error:
         if proxy:
@@ -137,41 +137,41 @@ async def publish_next(db, bot, channel, vpn=None):
         if vpn:
             vpn.invalidate()
         delay = POLL_SECONDS if vpn else RETRY_SECONDS
-        logger.warning("Ошибка подключения к прокси Telegram для news_id=%s (%s). Повтор через %s с.",
+        logger.warning("Telegram proxy connection error for news_id=%s (%s). Retry in %s s.",
                        news_id, type(error).__name__, delay)
         return await defer(db, news_id, delay)
     except TelegramRetryAfter as error:
-        logger.warning("Telegram ограничил частоту отправки для news_id=%s", news_id)
+        logger.warning("Telegram rate-limited sending for news_id=%s", news_id)
         return await defer(db, news_id, max(1, error.retry_after))
     except (TelegramUnauthorizedError, TelegramForbiddenError, TelegramNotFound):
-        logger.warning("Telegram отклонил доступ. Проверьте токен, канал и права бота на публикацию.")
+        logger.warning("Telegram rejected access. Check the token, channel and the bot's posting rights.")
         return await defer(db, news_id, RETRY_SECONDS)
     except TelegramBadRequest as error:
         if "chat not found" in error.message.lower():
-            logger.warning("Telegram не нашёл канал. Проверьте TELEGRAM_CHANNEL_ID и доступ бота.")
+            logger.warning("Telegram could not find the channel. Check TELEGRAM_CHANNEL_ID and bot access.")
             return await defer(db, news_id, RETRY_SECONDS)
-        logger.warning("Telegram отклонил публикацию news_id=%s. Запись требует проверки.", news_id)
+        logger.warning("Telegram rejected the post for news_id=%s. The record requires review.", news_id)
         return 0
     except (TelegramAPIError, ClientDecodeError, OSError) as error:
         if proxy:
             proxy.needs_check = True
             if not proxy.started and isinstance(error, (TelegramNetworkError, OSError)):
-                logger.warning("Сбой до отправки news_id=%s через прокси (%s). Повтор через %s с.",
+                logger.warning("Failure before sending news_id=%s via proxy (%s). Retry in %s s.",
                                news_id, error_chain(error), RETRY_SECONDS)
                 return await defer(db, news_id, RETRY_SECONDS)
         if vpn and isinstance(error, (TelegramNetworkError, ClientDecodeError, OSError)):
             vpn.invalidate()
             if not bot.session.started:
-                logger.warning("Обрыв VPN до отправки news_id=%s (%s)", news_id, type(error).__name__)
+                logger.warning("VPN dropped before sending news_id=%s (%s)", news_id, type(error).__name__)
                 return await defer(db, news_id, POLL_SECONDS)
         if not proxy and isinstance(error, TelegramNetworkError) and isinstance(error.__cause__, ClientConnectorError):
-            logger.warning("Не удалось подключиться к Telegram для news_id=%s", news_id)
+            logger.warning("Failed to connect to Telegram for news_id=%s", news_id)
             return await defer(db, news_id, RETRY_SECONDS)
-        logger.warning("Исход отправки news_id=%s неизвестен (%s). Запись требует проверки.",
+        logger.warning("Delivery outcome for news_id=%s is unknown (%s). The record requires review.",
                        news_id, error_chain(error))
         return RETRY_SECONDS if proxy else POLL_SECONDS
 
-    logger.info("Telegram подтвердил news_id=%s, message_id=%s", news_id, message.message_id)
+    logger.info("Telegram confirmed news_id=%s, message_id=%s", news_id, message.message_id)
     await db.execute(
         "UPDATE news SET is_posted = true, telegram_vpn_pending = false, telegram_message_id = %s WHERE id = %s",
         (message.message_id, news_id),
@@ -214,11 +214,11 @@ async def run(bot, channel, vpn=None):
                 if stop.is_set():
                     break
                 if error.sqlstate in ("57P01", "57P02", "57P03") or "the database system is shutting down" in str(error):
-                    logger.warning("PostgreSQL перезапускается. Повтор через %s с", POLL_SECONDS)
+                    logger.warning("PostgreSQL is restarting. Retry in %s s", POLL_SECONDS)
                 else:
-                    logger.exception("Ошибка подключения к PostgreSQL при публикации в Telegram")
+                    logger.exception("PostgreSQL connection error during Telegram publication")
             except Error:
-                logger.exception("Ошибка PostgreSQL при публикации в Telegram")
+                logger.exception("PostgreSQL error during Telegram publication")
             try:
                 await asyncio.wait_for(stop.wait(), delay)
             except TimeoutError:
@@ -228,7 +228,7 @@ async def run(bot, channel, vpn=None):
 def vpn_enabled():
     mode = os.getenv("TELEGRAM_VPN_MODE", "").strip().lower() or "off"
     if mode not in ("off", "on_demand"):
-        raise SystemExit("TELEGRAM_VPN_MODE должен быть off или on_demand")
+        raise SystemExit("TELEGRAM_VPN_MODE must be off or on_demand")
     return mode == "on_demand"
 
 
@@ -238,28 +238,28 @@ def create_bot(token):
         try:
             validate_token(token)
         except TokenValidationError:
-            raise SystemExit("Некорректный формат TELEGRAM_BOT_TOKEN.") from None
-        logger.info("Для публикации в Telegram включён MTProxy.")
+            raise SystemExit("Invalid TELEGRAM_BOT_TOKEN format.") from None
+        logger.info("MTProxy is enabled for Telegram publication.")
         return MTProxyBot(token, proxy)
     try:
         session = ProxySession(timeout=15, proxy=TELEGRAM_PROXY) if TELEGRAM_PROXY else AiohttpSession(timeout=15)
     except ValueError:
-        raise SystemExit("Проверьте PROXY_URL или TELEGRAM_PROXY. Пример формата — socks5://host:1080") from None
+        raise SystemExit("Check PROXY_URL or TELEGRAM_PROXY. Format example: socks5://host:1080") from None
     if TELEGRAM_PROXY:
-        logger.info("Для публикации в Telegram включён прокси.")
+        logger.info("A proxy is enabled for Telegram publication.")
     try:
         return Bot(token, session=session)
     except TokenValidationError:
-        raise SystemExit("Некорректный формат TELEGRAM_BOT_TOKEN.") from None
+        raise SystemExit("Invalid TELEGRAM_BOT_TOKEN format.") from None
 
 
 def main():
     logging.basicConfig(level=LOG_LEVEL)
     if not TELEGRAM_BOT_TOKEN and not TELEGRAM_CHANNEL_ID:
-        logger.info("Для публикации задайте TELEGRAM_BOT_TOKEN и TELEGRAM_CHANNEL_ID.")
+        logger.info("Set TELEGRAM_BOT_TOKEN and TELEGRAM_CHANNEL_ID to enable publication.")
         return
     if not TELEGRAM_BOT_TOKEN or not fullmatch(r"@[a-zA-Z0-9_]{1,32}|-[1-9][0-9]{0,15}", TELEGRAM_CHANNEL_ID):
-        raise SystemExit("Укажите токен бота и TELEGRAM_CHANNEL_ID в формате @username или отрицательного ID.")
+        raise SystemExit("Provide the bot token and TELEGRAM_CHANNEL_ID as @username or a negative ID.")
     channel = int(TELEGRAM_CHANNEL_ID) if TELEGRAM_CHANNEL_ID.startswith("-") else TELEGRAM_CHANNEL_ID
     if vpn_enabled():
         from .telegram_vpn import Settings, VPN, profiles
@@ -267,7 +267,7 @@ def main():
         try:
             validate_token(TELEGRAM_BOT_TOKEN)
         except TokenValidationError:
-            raise SystemExit("Некорректный формат TELEGRAM_BOT_TOKEN.") from None
+            raise SystemExit("Invalid TELEGRAM_BOT_TOKEN format.") from None
         vpn = VPN(Settings.from_env(), profiles(), TELEGRAM_BOT_TOKEN)
         asyncio.run(run(None, channel, vpn))
         return

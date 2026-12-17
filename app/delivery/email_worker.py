@@ -1,4 +1,4 @@
-"""Почасовая рассылка исходных новостей через SMTP."""
+"""Hourly digest of raw news via SMTP."""
 
 import asyncio
 import logging
@@ -48,7 +48,7 @@ def send_digest(rows):
         server.starttls(context=ssl.create_default_context())
         server.login(EMAIL_SENDER, EMAIL_PASSWORD)
         server.send_message(message, from_addr=EMAIL_SENDER, to_addrs=[EMAIL_RECIPIENT])
-        # Если SMTP уже принял письмо, ошибка команды QUIT не должна вызвать повторную отправку.
+        # If SMTP already accepted the message, a QUIT failure must not trigger a resend.
         with suppress(OSError):
             server.quit()
     finally:
@@ -80,7 +80,7 @@ async def publish_digest(db):
         "UPDATE raw_news SET email_sent_at = now() WHERE id = ANY(%s)",
         ([row["id"] for row in rows],),
     )
-    logger.info("Письмо с исходными новостями отправлено, публикаций: %s", len(rows))
+    logger.info("Raw news digest sent, publications: %s", len(rows))
 
 
 async def run():
@@ -91,9 +91,9 @@ async def run():
                     if acquired:
                         await publish_digest(db)
         except Error:
-            logger.exception("Ошибка PostgreSQL при рассылке новостей")
+            logger.exception("PostgreSQL error during the news digest")
         except OSError as error:
-            logger.warning("Не удалось отправить письмо (%s). Повтор через минуту.", type(error).__name__)
+            logger.warning("Failed to send the email (%s). Retrying in a minute.", type(error).__name__)
         await asyncio.sleep(POLL_SECONDS)
 
 
@@ -101,10 +101,10 @@ def main():
     logging.basicConfig(level=LOG_LEVEL)
     settings = (EMAIL_SENDER, EMAIL_PASSWORD, EMAIL_RECIPIENT)
     if not any(settings):
-        logger.info("Для рассылки задайте EMAIL_SENDER, EMAIL_PASSWORD и EMAIL_RECIPIENT.")
+        logger.info("Set EMAIL_SENDER, EMAIL_PASSWORD and EMAIL_RECIPIENT to enable the digest.")
         return
     if not all(settings):
-        raise SystemExit("Для рассылки нужны EMAIL_SENDER, EMAIL_PASSWORD и EMAIL_RECIPIENT.")
+        raise SystemExit("The digest requires EMAIL_SENDER, EMAIL_PASSWORD and EMAIL_RECIPIENT.")
     asyncio.run(run())
 
 

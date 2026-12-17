@@ -1,4 +1,4 @@
-"""Удаление просроченных данных с сохранением исходников действующих новостей."""
+"""Removal of expired data while keeping sources of active news."""
 
 import asyncio
 import logging
@@ -40,7 +40,7 @@ async def clean(db):
                 """,
                 (NEWS_RETENTION_DAYS,),
             )
-        logger.info("Очистка: news=%s, raw_news=%s", removed.rowcount, raw.rowcount)
+        logger.info("Cleanup: news=%s, raw_news=%s", removed.rowcount, raw.rowcount)
         return True
 
 
@@ -50,7 +50,7 @@ async def run():
             async with await connect_async() as db:
                 complete = await clean(db)
         except Error:
-            logger.exception("Ошибка PostgreSQL при очистке")
+            logger.exception("PostgreSQL error during cleanup")
             complete = False
         await asyncio.sleep(NEWS_CLEANUP_INTERVAL_MINUTES * 60 if complete else 10)
 
@@ -58,7 +58,7 @@ async def run():
 def main():
     logging.basicConfig(level=LOG_LEVEL)
     if NEWS_CLEANUP_INTERVAL_MINUTES <= 0:
-        raise ValueError("NEWS_CLEANUP_INTERVAL_MINUTES должен быть положительным")
+        raise ValueError("NEWS_CLEANUP_INTERVAL_MINUTES must be positive")
     asyncio.run(run())
 
 

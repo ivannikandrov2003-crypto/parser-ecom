@@ -1,4 +1,4 @@
-"""Публичная веб-лента и API, работающие с PostgreSQL."""
+"""Public web feed and API backed by PostgreSQL."""
 
 import logging
 from datetime import datetime, timezone
@@ -115,7 +115,7 @@ async def render_feed(
                 )
             rows = await cursor.fetchall()
     except Error:
-        logger.exception("Не удалось загрузить ленту из PostgreSQL")
+        logger.exception("Failed to load the feed from PostgreSQL")
         rows = []
         error_message = "Не удалось загрузить ленту. Попробуйте открыть её снова."
         status_code = 503

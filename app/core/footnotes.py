@@ -1,4 +1,4 @@
-"""Примечания со звёздочками из оригинальных публикаций."""
+"""Asterisk footnotes from original publications."""
 
 import re
 from collections import defaultdict

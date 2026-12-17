@@ -3,12 +3,12 @@ FROM ghcr.io/xtls/xray-core:26.11.9@sha256:9812e382e229e9ed63fd179bf1a4e3fe244c1
 FROM ${APP_PYTHON_IMAGE}
 WORKDIR /opt/parser-ecom
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 TELEGRAM_VPN_MODE=off
-RUN apt-get update && apt-get install -y --no-install-recommends wireguard-tools openvpn iproute2 ca-certificates \
+RUN apt-get update && apt-get install -y --no-install-recommends bash curl findutils wireguard-tools openvpn iproute2 ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 COPY requirements-telegram.txt ./
 RUN python -m pip install --disable-pip-version-check --no-cache-dir -r requirements-telegram.txt
 COPY --from=xray /usr/local/bin/xray /usr/local/bin/xray
 COPY config.py ./
-COPY app/__init__.py app/database.py app/footnotes.py app/telegram_worker.py app/mtproxy.py app/telegram_http.py app/telegram_proxy_pool.py app/telegram_vpn.py app/vpn_transport.py ./app/
+COPY app/check_telegram_socks5.sh app/__init__.py app/database.py app/footnotes.py app/telegram_worker.py app/mtproxy.py app/telegram_http.py app/telegram_proxy_pool.py app/telegram_vpn.py app/vpn_transport.py ./app/
 RUN python -c "import app.telegram_worker, app.telegram_vpn"
 CMD ["python", "-m", "app.telegram_worker"]

@@ -1,4 +1,7 @@
 import asyncio
+import os
+import tempfile
+from pathlib import Path
 import unittest
 from unittest.mock import AsyncMock, patch
 
@@ -35,13 +38,13 @@ class PoolTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         self.enterContext(patch.object(worker, "TELEGRAM_PROXY", "auto"))
         self.download = self.enterContext(patch.object(pool, "download", return_value=[FIRST, SECOND]))
-        self.probe = self.enterContext(patch.object(pool, "probe", return_value=True))
+        self.rank = self.enterContext(patch.object(pool, "rank_proxies", side_effect=lambda urls, stop: list(urls)))
         self.me = self.enterContext(patch.object(pool.Bot, "get_me", new_callable=AsyncMock))
         self.manager = worker.create_bot("123:test")
         self.addAsyncCleanup(self.manager.discard)
 
     async def test_skips_bad_and_reuses_working_proxy(self):
-        self.probe.side_effect = [False, True]
+        self.rank.side_effect = [[SECOND]]
         bot = await self.manager.ready()
         self.assertEqual(bot.session.proxy, SECOND)
         self.assertFalse(bot.session.needs_check)
@@ -64,11 +67,11 @@ class PoolTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await self.manager.ready()).session.proxy, SECOND)
 
     async def test_cache_survives_download_failure_then_refreshes(self):
-        bot = await self.manager.ready()
-        self.manager.refresh_at = 0
+        await self.manager.ready()
+        await self.manager.end_batch()
         self.download.side_effect = [OSError(), [SECOND]]
-        self.assertIs(await self.manager.ready(), bot)
-        self.manager.refresh_at = 0
+        self.assertEqual((await self.manager.ready()).session.proxy, FIRST)
+        await self.manager.end_batch()
         self.assertEqual((await self.manager.ready()).session.proxy, SECOND)
 
     async def test_rate_limit_and_token_failure_do_not_rotate(self):
@@ -82,19 +85,50 @@ class PoolTests(unittest.IsolatedAsyncioTestCase):
             self.me.assert_awaited_once()
             self.assertIsNone(self.manager.active)
 
-    async def test_no_working_proxy_does_not_claim_or_connect_to_db(self):
-        self.probe.return_value = False
+    async def test_empty_queue_and_two_batches(self):
+        db = AsyncMock()
+        db.execute.return_value.fetchone.side_effect = [None, True, True, None, None, True]
+        self.rank.side_effect = [[SECOND, FIRST], [FIRST, SECOND]]
         stop = asyncio.Event()
+        with patch.object(worker, "publish_next", return_value=0) as publish:
+            await worker.publish_auto(db, self.manager, "@test", stop)
+            self.download.assert_not_awaited()
+            for _ in range(5):
+                await worker.publish_auto(db, self.manager, "@test", stop)
+            self.assertEqual([call.args[1].session.proxy for call in publish.await_args_list],
+                             [SECOND, SECOND, FIRST])
+            self.assertEqual(self.rank.await_count, 2)
+            self.assertEqual(self.download.await_count, 2)
 
-        async def wait(coro, delay):
-            coro.close()
-            self.assertEqual(delay, 60)
-            stop.set()
-
-        with patch.object(worker, "connect_async") as connect, patch.object(worker, "claim") as claim, \
-                patch.object(asyncio, "Event", return_value=stop), patch.object(asyncio, "wait_for", side_effect=wait), \
-                patch.object(asyncio.get_running_loop(), "add_signal_handler"):
-            await worker.run(self.manager, "@test")
-        connect.assert_not_called()
+    async def test_no_working_proxy_does_not_claim(self):
+        self.rank.side_effect = [[]]
+        with patch.object(worker, "claim") as claim, self.assertRaises(pool.PoolUnavailable):
+            await worker.publish_auto(AsyncMock(), self.manager, "@test", asyncio.Event())
         claim.assert_not_awaited()
         self.me.assert_not_awaited()
+
+
+class ScriptTests(unittest.IsolatedAsyncioTestCase):
+    async def test_bash_excludes_tls_failure_and_sorts_by_time(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            curl = Path(tmp) / "curl"
+            curl.write_text("""#!/bin/bash
+[[ -z $TELEGRAM_BOT_TOKEN ]] || exit 1
+while (($#)); do
+    case $1 in
+        --proxy) proxy=$2 ;;
+        -o) output=$2 ;;
+    esac
+    shift
+done
+echo '{"ok":false,"error_code":401}' > "$output"
+case $proxy in
+    *1.1.1.1*) echo '401 1.23' ;;
+    *8.8.8.8*) echo '401 0.32' ;;
+    *) exit 60 ;;
+esac
+""")
+            curl.chmod(0o700)
+            with patch.dict(os.environ, PATH=tmp + os.pathsep + os.environ["PATH"], TELEGRAM_BOT_TOKEN="secret"):
+                urls = await pool.rank_proxies([FIRST, SECOND, "socks5://9.9.9.9:1080"])
+            self.assertEqual(urls, [SECOND, FIRST])

@@ -10,7 +10,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 WORKDIR /opt/parser-ecom
 
 # Playwright's bundled Node.js needs libatomic before it can install Chromium dependencies.
-RUN apt-get update && apt-get install -y --no-install-recommends curl ca-certificates libatomic1 \
+RUN apt-get update && apt-get install -y --no-install-recommends bash findutils curl ca-certificates libatomic1 \
     && rm -rf /var/lib/apt/lists/*
 
 COPY requirements.txt requirements-telegram.txt ./

@@ -76,16 +76,37 @@ async def has_pending(db):
     return await cursor.fetchone() is not None
 
 
+# The read-only batch check and the atomic claim must see the same eligible rows.
+READY_FILTER = """
+    WHERE r.checked AND r.is_ecom AND NOT n.is_posted
+      AND n.telegram_next_attempt_at <= now()
+      AND n.telegram_vpn_pending = %s
+      AND (n.telegram_vpn_pending OR r.published_at BETWEEN now() - interval '24 hours' AND now())
+"""
+
+
+async def publish_auto(db, pool, channel, stop):
+    cursor = await db.execute(
+        f"SELECT 1 FROM news n JOIN raw_news r ON r.id = n.raw_news_id {READY_FILTER} LIMIT 1",
+        (False,),
+    )
+    if await cursor.fetchone() is None:
+        await pool.end_batch()
+        return POLL_SECONDS
+    # No row has been claimed yet. Recheck eligibility atomically after the scan.
+    bot = await pool.ready(stop)
+    if stop.is_set():
+        return POLL_SECONDS
+    return await publish_next(db, bot, channel)
+
+
 async def claim(db, via_vpn=False):
     cursor = await db.execute(
-        """
+        f"""
         WITH candidate AS (
             SELECT n.id, n.text, r.source, r.source_name, r.source_footnotes
             FROM news n JOIN raw_news r ON r.id = n.raw_news_id
-            WHERE r.checked AND r.is_ecom AND NOT n.is_posted
-              AND n.telegram_next_attempt_at <= now()
-              AND n.telegram_vpn_pending = %s
-              AND (n.telegram_vpn_pending OR r.published_at BETWEEN now() - interval '24 hours' AND now())
+            {READY_FILTER}
             ORDER BY n.id LIMIT 1 FOR UPDATE OF n SKIP LOCKED
         )
         UPDATE news n SET telegram_next_attempt_at = NULL
@@ -202,7 +223,6 @@ async def run(bot, channel, vpn=None):
         while not stop.is_set():
             delay = POLL_SECONDS
             try:
-                active = await bot.ready(stop) if isinstance(bot, ProxyPool) else bot
                 async with await connect_async() as db:
                     if stop.is_set():
                         break
@@ -210,8 +230,10 @@ async def run(bot, channel, vpn=None):
                         if acquired:
                             if vpn:
                                 delay = await publish_via_vpn(db, vpn, channel)
+                            elif isinstance(bot, ProxyPool):
+                                delay = await publish_auto(db, bot, channel, stop)
                             else:
-                                delay = await publish_next(db, active, channel)
+                                delay = await publish_next(db, bot, channel)
             except PoolUnavailable as error:
                 delay = error.delay
                 logger.warning("%s. Очередь не изменена. Повтор через %s с.", error, delay)

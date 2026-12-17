@@ -1,7 +1,10 @@
-"""Select a public SOCKS5 endpoint before acquiring the publication lock."""
+"""Select a verified SOCKS5 endpoint for each batch of Telegram posts."""
 
 import asyncio
 import logging
+import os
+import signal
+from pathlib import Path
 from ipaddress import IPv4Address
 from time import monotonic
 from urllib.parse import parse_qs, urlsplit
@@ -15,9 +18,8 @@ from .telegram_http import ProxySession, error_chain
 
 logger = logging.getLogger(__name__)
 SOURCE = "https://raw.githubusercontent.com/kort0881/telegram-proxy-collector/main/socks5.txt"
-REFRESH_SECONDS = 1800
 RETRY_SECONDS = 60
-BATCH_SIZE = 4
+CHECK_SCRIPT = Path(__file__).with_name("check_telegram_socks5.sh")
 MAX_BYTES = 256 * 1024
 CONNECTION_ERRORS = (TelegramAPIError, ClientDecodeError, ClientError, OSError,
                      ProxyConnectionError, ProxyTimeoutError, ProxyError)
@@ -61,16 +63,35 @@ async def download():
     return urls
 
 
-async def probe(url):
-    # Check the HTTPS endpoint without involving the actual bot or posting anything.
+async def rank_proxies(urls, stop=None):
+    if not urls:
+        return []
+    # The checker needs neither bot credentials nor database access.
+    proc = await asyncio.create_subprocess_exec(
+        "bash", str(CHECK_SCRIPT), env={"PATH": os.environ.get("PATH", os.defpath)},
+        stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, start_new_session=True,
+    )
+    task = asyncio.create_task(proc.communicate(("\n".join(urls) + "\n").encode()))
+    interrupted = asyncio.create_task(stop.wait()) if stop is not None else None
     try:
-        async with Bot("123:invalid", session=ProxySession(proxy=url, timeout=7)) as bot:
-            await bot.get_me()
-    except TelegramUnauthorizedError:
-        return True  # Expected Bot API response to an invalid token.
-    except CONNECTION_ERRORS:
-        pass
-    return False
+        tasks = [task, interrupted] if interrupted else [task]
+        done, _ = await asyncio.wait(tasks, timeout=240, return_when=asyncio.FIRST_COMPLETED)
+        if task not in done:
+            raise PoolUnavailable("Проверка SOCKS5 остановлена или превышен тайм-аут")
+        output, _ = task.result()
+        if proc.returncode:
+            raise PoolUnavailable("Скрипт проверки SOCKS5 завершился с ошибкой")
+        allowed = set(urls)
+        return [url for url in output.decode().splitlines() if url in allowed]
+    finally:
+        if interrupted:
+            interrupted.cancel()
+        if proc.returncode is None:
+            try:
+                os.killpg(proc.pid, signal.SIGTERM)
+            except ProcessLookupError:
+                pass
+        await asyncio.gather(*tasks, return_exceptions=True)
 
 
 class PoolUnavailable(Exception):
@@ -83,7 +104,7 @@ class ProxyPool:
     def __init__(self, token):
         self.token = token
         self.urls = []
-        self.refresh_at = 0
+        self.ranked = []
         self.checked_at = 0
         self.active = None
 
@@ -98,52 +119,39 @@ class ProxyPool:
             await self.active.session.close()
             self.active = None
 
-    async def refresh(self):
-        if monotonic() < self.refresh_at:
-            return
+    async def end_batch(self):
+        await self.discard()
+        self.ranked = []
+
+    async def start_batch(self, stop):
         try:
             self.urls = await download()
-        except (OSError, ValueError, asyncio.TimeoutError, ClientError) as error:
-            self.refresh_at = monotonic() + RETRY_SECONDS
+        except (OSError, ValueError, ClientError) as error:
             logger.warning("Не удалось обновить socks5.txt (%s), в памяти %s адресов",
                            error_chain(error), len(self.urls))
+        if stop and stop.is_set():
             return
-        self.refresh_at = monotonic() + REFRESH_SECONDS
-        logger.info("Загружено %s SOCKS5-прокси из socks5.txt", len(self.urls))
+        logger.info("Начало рассылки. Проверяем %s SOCKS5-прокси", len(self.urls))
+        try:
+            self.ranked = await rank_proxies(self.urls, stop)
+        except OSError as error:
+            raise PoolUnavailable(f"Ошибка запуска проверки SOCKS5 ({error_chain(error)})") from None
+        logger.info("Проверку Telegram API прошли %s из %s прокси", len(self.ranked), len(self.urls))
 
     async def ready(self, stop=None):
-        await self.refresh()
-        failed = None
         if self.active:
-            url = self.active.session.proxy
-            if self.active.session.needs_check or url not in self.urls:
-                failed = url
+            if self.active.session.needs_check:
                 await self.discard()
-            elif monotonic() - self.checked_at < RETRY_SECONDS:
+            elif monotonic() - self.checked_at < RETRY_SECONDS or await self.check_active():
                 return self.active
-            elif await self.check_active():
+        if not self.ranked:
+            await self.start_batch(stop)
+        while self.ranked and not (stop and stop.is_set()):
+            url = self.ranked.pop(0)
+            self.active = Bot(self.token, session=ProxySession(proxy=url, timeout=15))
+            if await self.check_active():
+                logger.info("Выбран SOCKS5 %s, Telegram getMe выполнен", url)
                 return self.active
-            else:
-                failed = url
-
-        candidates = [url for url in self.urls if url != failed]
-        for start in range(0, len(candidates), BATCH_SIZE):
-            if stop and stop.is_set():
-                break
-            if start and start % 20 == 0:
-                logger.info("Проверено %s из %s SOCKS5-прокси, поиск продолжается", start, len(candidates))
-            batch = candidates[start:start + BATCH_SIZE]
-            results = await asyncio.gather(*(probe(url) for url in batch))
-            for url, ok in zip(batch, results):
-                if stop and stop.is_set():
-                    break
-                if not ok:
-                    continue
-                self.active = Bot(self.token, session=ProxySession(proxy=url, timeout=15))
-                if await self.check_active():
-                    logger.info("Выбран SOCKS5 %s, Telegram getMe выполнен", url)
-                    return self.active
-        self.refresh_at = 0
         raise PoolUnavailable("Нет рабочего SOCKS5-прокси")
 
     async def check_active(self):

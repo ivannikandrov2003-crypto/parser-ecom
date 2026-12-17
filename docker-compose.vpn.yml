@@ -3,8 +3,6 @@ services:
     image: parser-ecom-telegram-vpn
     build:
       dockerfile: Dockerfile.telegram-vpn
-    environment:
-      TELEGRAM_VPN_MODE: on_demand
     cap_add:
       - NET_ADMIN
     devices:

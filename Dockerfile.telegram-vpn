@@ -2,7 +2,7 @@ ARG APP_PYTHON_IMAGE=python:3.14-slim
 FROM ghcr.io/xtls/xray-core:26.11.9@sha256:9812e382e229e9ed63fd179bf1a4e3fe244c12ff3ae4fd8128745d79c87575ab AS xray
 FROM ${APP_PYTHON_IMAGE}
 WORKDIR /opt/parser-ecom
-ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 TELEGRAM_VPN_MODE=on_demand
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 TELEGRAM_VPN_MODE=off
 RUN apt-get update && apt-get install -y --no-install-recommends wireguard-tools openvpn iproute2 ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 COPY requirements-telegram.txt ./

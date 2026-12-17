@@ -196,6 +196,17 @@ class TunnelDNSTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(resolver.query.await_count, 2)
         self.assertEqual(error_chain(caught.exception), "TunnelDNSError -> TimeoutError")
 
+    async def test_check_defaults_to_proxy_without_profiles(self):
+        from app.telegram_vpn import check_connection
+
+        with patch.dict("os.environ", {}, clear=True), patch("config.TELEGRAM_BOT_TOKEN", "123:test"), \
+                patch("app.telegram_vpn.profiles") as profiles_mock, \
+                patch("app.telegram_worker.create_bot") as create:
+            await check_connection()
+            profiles_mock.assert_not_called()
+            create.return_value.__aenter__.return_value.get_me.assert_awaited_once()
+
+    @patch.dict("os.environ", TELEGRAM_VPN_MODE="on_demand")
     async def test_check_only_gets_bot_identity(self):
         from app.telegram_vpn import check_connection
 

@@ -200,6 +200,26 @@ async def run(bot, channel, vpn=None):
                 pass
 
 
+def vpn_enabled():
+    mode = os.getenv("TELEGRAM_VPN_MODE", "").strip().lower() or "off"
+    if mode not in ("off", "on_demand"):
+        raise SystemExit("TELEGRAM_VPN_MODE должен быть off или on_demand")
+    return mode == "on_demand"
+
+
+def create_bot(token):
+    try:
+        session = AiohttpSession(timeout=15, proxy=TELEGRAM_PROXY)
+    except ValueError:
+        raise SystemExit("Проверьте PROXY_URL или TELEGRAM_PROXY. Пример формата — socks5://host:1080") from None
+    if TELEGRAM_PROXY:
+        logger.info("Для публикации в Telegram включён прокси.")
+    try:
+        return Bot(token, session=session)
+    except TokenValidationError:
+        raise SystemExit("Некорректный формат TELEGRAM_BOT_TOKEN.") from None
+
+
 def main():
     logging.basicConfig(level=LOG_LEVEL)
     if not TELEGRAM_BOT_TOKEN and not TELEGRAM_CHANNEL_ID:
@@ -208,8 +228,7 @@ def main():
     if not TELEGRAM_BOT_TOKEN or not fullmatch(r"@[a-zA-Z0-9_]{1,32}|-[1-9][0-9]{0,15}", TELEGRAM_CHANNEL_ID):
         raise SystemExit("Укажите токен бота и TELEGRAM_CHANNEL_ID в формате @username или отрицательного ID.")
     channel = int(TELEGRAM_CHANNEL_ID) if TELEGRAM_CHANNEL_ID.startswith("-") else TELEGRAM_CHANNEL_ID
-    mode = os.getenv("TELEGRAM_VPN_MODE", "off").strip().lower()
-    if mode == "on_demand":
+    if vpn_enabled():
         from .telegram_vpn import Settings, VPN, profiles
         from aiogram.utils.token import validate_token
 
@@ -217,24 +236,10 @@ def main():
             validate_token(TELEGRAM_BOT_TOKEN)
         except TokenValidationError:
             raise SystemExit("Некорректный формат TELEGRAM_BOT_TOKEN.") from None
-        if TELEGRAM_PROXY:
-            raise SystemExit("Очистите TELEGRAM_PROXY при использовании on_demand")
         vpn = VPN(Settings.from_env(), profiles(), TELEGRAM_BOT_TOKEN)
         asyncio.run(run(None, channel, vpn))
         return
-    if mode != "off":
-        raise SystemExit("TELEGRAM_VPN_MODE должен быть off или on_demand")
-    try:
-        session = AiohttpSession(timeout=15, proxy=TELEGRAM_PROXY)
-    except ValueError:
-        raise SystemExit("Проверьте TELEGRAM_PROXY. Пример формата — socks5://host:1080") from None
-    if TELEGRAM_PROXY:
-        logger.info("Для публикации в Telegram включён прокси.")
-    try:
-        bot = Bot(TELEGRAM_BOT_TOKEN, session=session)
-    except TokenValidationError:
-        raise SystemExit("Некорректный формат TELEGRAM_BOT_TOKEN.") from None
-    asyncio.run(run(bot, channel))
+    asyncio.run(run(create_bot(TELEGRAM_BOT_TOKEN), channel))
 
 
 if __name__ == "__main__":

@@ -189,6 +189,17 @@ async def check_connection():
     logging.basicConfig(level=LOG_LEVEL)
     if not TELEGRAM_BOT_TOKEN:
         raise SystemExit("Задайте TELEGRAM_BOT_TOKEN")
+    from .telegram_worker import create_bot, vpn_enabled
+
+    if not vpn_enabled():
+        async with create_bot(TELEGRAM_BOT_TOKEN) as bot:
+            try:
+                await bot.get_me()
+            except Exception as error:
+                raise SystemExit(f"Telegram getMe не пройден ({error_chain(error)})") from None
+        logger.info("Telegram getMe выполнен, VPN выключен")
+        return
+
     vpn = VPN(Settings.from_env(), profiles(), TELEGRAM_BOT_TOKEN)
     try:
         async with vpn.lease() as bot:

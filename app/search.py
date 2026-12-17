@@ -1,6 +1,7 @@
 """Асинхронная доставка изменений из PostgreSQL в Elasticsearch."""
 
 import logging
+import re
 
 from elasticsearch import ApiError, BadRequestError, NotFoundError, TransportError
 
@@ -44,7 +45,57 @@ async def ensure_index(db, elastic):
             raise
 
 
-async def find_duplicate(db, elastic, keywords):
+def normalized_words(header):
+    return re.findall(r"[^\W_]+", header.casefold().replace("ё", "е"))
+
+
+def title_score(left, right):
+    """Коэффициент Дайса по словам с проверкой совпадающих пар слов."""
+    # Не объединяем похожие заголовки с разными цифрами или отрицанием.
+    def facts(words):
+        return {w for w in words if w in {"не", "без"} or any(c.isdigit() for c in w)}
+
+    a, b = set(left), set(right)
+    common = len(a & b)
+    if common < 5 or facts(a) != facts(b):
+        return 0.0
+    score = 2 * common / (len(a) + len(b))
+    phrases = set(zip(left, left[1:])) & set(zip(right, right[1:]))
+    return score if score >= 0.70 and len(phrases) >= 2 else 0.0
+
+
+async def find_duplicate(db, elastic, candidate):
+    # Сравниваем близкие по времени публикации даже при нехватке ключевых фраз.
+    cursor = await db.execute(
+        """
+        SELECT n.id, r.header, r.ai_summary
+        FROM news n JOIN raw_news r ON r.id = n.raw_news_id
+        WHERE r.checked AND r.id <> %s
+          AND r.published_at BETWEEN %s - interval '48 hours' AND %s + interval '48 hours'
+          AND n.created_at >= now() - make_interval(days => %s)
+        ORDER BY n.id
+        """,
+        (candidate["raw_news_id"], candidate["published_at"], candidate["published_at"], NEWS_RETENTION_DAYS),
+    )
+    words = normalized_words(candidate["header"])
+    summary = candidate["ai_summary"]
+    best = None
+    for row in await cursor.fetchall():
+        if summary and summary == row["ai_summary"]:
+            return row["id"], 1.0
+        other = normalized_words(row["header"])
+        if words == other and len(words) >= 3:
+            return row["id"], 1.0
+        score = title_score(words, other)
+        if score and (best is None or score > best[1]):
+            # Для неточного совпадения требуем подтверждение в выжимках.
+            shared = set(normalized_words(summary)) & set(normalized_words(row["ai_summary"] or ""))
+            if sum(len(word) >= 4 for word in shared) >= 2:
+                best = row["id"], score
+    if best:
+        return best
+
+    keywords = candidate["keywords"]
     if len(keywords) < NEWS_DUPLICATE_MIN_MATCHES:
         return None
 
@@ -124,8 +175,8 @@ async def stage_candidate(db, elastic, candidate):
     if await preparing_reindex(db):
         return None
 
-    raw_news_id = candidate["id"]
-    duplicate = await find_duplicate(db, elastic, candidate["keywords"])
+    raw_news_id = candidate["raw_news_id"]
+    duplicate = await find_duplicate(db, elastic, candidate)
     if duplicate:
         await mark_duplicate(db, raw_news_id, duplicate)
         return None
@@ -152,7 +203,7 @@ async def index_document(db, elastic, job, *, fresh):
 
     cursor = await db.execute(
         """
-        SELECT n.id AS news_id, n.raw_news_id, r.keywords, n.created_at
+        SELECT n.id AS news_id, n.raw_news_id, r.keywords, n.created_at, r.header, r.published_at, r.ai_summary
         FROM news n JOIN raw_news r ON r.id = n.raw_news_id WHERE n.id = %s
         """,
         (news_id,),
@@ -163,11 +214,12 @@ async def index_document(db, elastic, job, *, fresh):
         return
 
     if job["operation"] == "index" and not fresh:
-        duplicate = await find_duplicate(db, elastic, document["keywords"])
+        duplicate = await find_duplicate(db, elastic, document)
         if duplicate:
             await mark_duplicate(db, document["raw_news_id"], duplicate, news_id=news_id)
             return
 
+    document = {key: document[key] for key in ("news_id", "raw_news_id", "keywords", "created_at")}
     await elastic.index(index=NEWS_SEARCH_INDEX, id=str(news_id), document=document, refresh="wait_for")
     async with db.transaction():
         if job["operation"] == "index":
@@ -183,7 +235,7 @@ def retry_delay(attempts):
 async def stage_next(db, elastic):
     cursor = await db.execute(
         """
-        SELECT id, ai_summary, keywords, attempts FROM raw_news r
+        SELECT id AS raw_news_id, header, published_at, ai_summary, keywords, attempts FROM raw_news r
         WHERE NOT checked AND ai_summary IS NOT NULL AND next_attempt_at <= now()
           AND NOT EXISTS (SELECT FROM news WHERE raw_news_id = r.id)
           AND NOT EXISTS (SELECT FROM search_outbox WHERE operation = 'reindex')
@@ -203,9 +255,9 @@ async def stage_next(db, elastic):
             UPDATE raw_news SET attempts = attempts + 1, next_attempt_at = now() + make_interval(secs => %s)
             WHERE id = %s
             """,
-            (delay, candidate["id"]),
+            (delay, candidate["raw_news_id"]),
         )
-        logger.warning("Поиск raw_news_id=%s, повтор через %s с: %s", candidate["id"], delay, error)
+        logger.warning("Поиск raw_news_id=%s, повтор через %s с: %s", candidate["raw_news_id"], delay, error)
         return True, None
 
 

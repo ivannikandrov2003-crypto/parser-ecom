@@ -6,3 +6,4 @@ dnspython==2.8.0
 pydantic==2.12.5
 python-dotenv>=1,<2
 psycopg[binary]>=3.3,<4
+Telethon==1.46.0

@@ -65,9 +65,26 @@ docker compose up -d parser
 
 Добавьте бота администратором своего канала с правом публиковать сообщения. В `.env` задайте `TELEGRAM_BOT_TOKEN` и `TELEGRAM_CHANNEL_ID` (например, `@my_channel` или числовой ID со знаком минус). Примените настройки командой `docker compose up -d --build`.
 
-По умолчанию VPN выключен (`TELEGRAM_VPN_MODE=off`). Воркер и проверка `python -m app.telegram_vpn` используют `PROXY_URL` без чтения VPN-профилей. Для совместимости при пустом `PROXY_URL` используется `TELEGRAM_PROXY`. Для отправки через прокси укажите в `.env` одну строку, например `PROXY_URL=socks5://user:password@proxy.example.com:1080` или `PROXY_URL=http://proxy.example.com:8080`. Спецсимволы в логине и пароле кодируйте в формате URL (например, `@` как `%40`). Если обе переменные пусты, подключение прямое. Настройка действует только на публикацию через Bot API. Сбор новостей из каналов не меняется. После изменения выполните `docker compose up -d --build telegram`.
+По умолчанию VPN выключен (`TELEGRAM_VPN_MODE=off`). Воркер и проверка `python -m app.telegram_vpn` используют `PROXY_URL` без чтения VPN-профилей. Для совместимости при пустом `PROXY_URL` используется `TELEGRAM_PROXY`. Для отправки через прокси укажите в `.env` одну строку, например `PROXY_URL=socks5://user:password@proxy.example.com:1080` или `PROXY_URL=http://proxy.example.com:8080`. Спецсимволы в логине и пароле кодируйте в формате URL (например, `@` как `%40`). Если обе переменные пусты, подключение прямое. Настройка действует только на отправку и проверку подключения бота. Сбор новостей из каналов не меняется. После изменения выполните `docker compose up -d --build telegram`.
+
+При работе через HTTP или SOCKS5 воркер проверяет связь с Telegram вызовом `getMe` при запуске и после сетевых ошибок. Пока проверка не проходит, воркер не забирает записи из очереди. Сбой до передачи HTTP-заголовков допускает повтор через 60 секунд. После начала передачи запроса потеря ответа требует сверки с каналом. В журнал попадают типы ошибок без адресов и токенов.
 
 Воркер `telegram` отправляет уникальные обработанные новости, опубликованные источниками за последние 24 часа. После подтверждения Telegram он записывает `telegram_message_id` и ставит `is_posted=true`. При ограничении частоты воркер ждёт указанное Telegram время. Если исход отправки нельзя подтвердить, воркер оставляет запись на проверку, чтобы избежать дубля. Такие записи доступны по условию `NOT is_posted AND telegram_next_attempt_at IS NULL`.
+
+### MTProxy для публикации в Telegram
+
+При выключенном VPN ссылка `https://t.me/proxy?server=…&port=…&secret=…` или `tg://proxy?…` в `PROXY_URL` переключает отправку на MTProto через Telethon. Поддерживаются 16-байтные ключи в hex и ключи с префиксом `dd`. Fake TLS (`ee` с доменом) не поддерживается. Для HTTP, SOCKS5 и прямого подключения используется прежний Bot API.
+
+В локальном `.env` задайте параметры приложения с [my.telegram.org](https://my.telegram.org/apps) и полный URL провайдера. Если уже заполнены `TDLIB_API_ID` и `TDLIB_API_HASH`, можно использовать их, оставив `API_ID` и `API_HASH` пустыми.
+
+```dotenv
+TELEGRAM_VPN_MODE=off
+API_ID=
+API_HASH=
+PROXY_URL="https://t.me/proxy?server=proxy.example.org&port=8443&secret=REPLACE_ME"
+```
+
+Используются существующие `TELEGRAM_BOT_TOKEN` и `TELEGRAM_CHANNEL_ID`. Авторизация бота хранится в памяти процесса отдельно от сессии сбора новостей. При отказе MTProxy прямого подключения нет. Проверить вход без публикации можно командой `docker compose run --rm --no-deps --build telegram python -m app.telegram_vpn`. Для применения настроек к воркеру выполните `docker compose up -d --build telegram`.
 
 ### VPN по требованию для Bot API
 

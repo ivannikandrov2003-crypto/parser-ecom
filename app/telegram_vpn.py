@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from time import monotonic
 
+from .telegram_http import error_chain
 from .vpn_transport import Tunnel
 
 logger = logging.getLogger(__name__)
@@ -72,15 +73,6 @@ def profiles(directory=Path("/vpn")):
         return result
     except (OSError, KeyError, ValueError, TypeError, AttributeError):
         raise SystemExit("Проверьте /vpn/profiles.json и уникальность имён профилей") from None
-
-
-def error_chain(error):
-    # Exception messages may include the bot token, proxy credentials or URLs.
-    causes = []
-    while error is not None and len(causes) < 8:
-        causes.append(type(error).__name__)
-        error = error.__cause__ or error.__context__
-    return " -> ".join(causes)
 
 
 class VPN:

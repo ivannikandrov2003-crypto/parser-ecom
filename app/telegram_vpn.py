@@ -74,6 +74,15 @@ def profiles(directory=Path("/vpn")):
         raise SystemExit("Проверьте /vpn/profiles.json и уникальность имён профилей") from None
 
 
+def error_chain(error):
+    # Exception messages may include the bot token, proxy credentials or URLs.
+    causes = []
+    while error is not None and len(causes) < 8:
+        causes.append(type(error).__name__)
+        error = error.__cause__ or error.__context__
+    return " -> ".join(causes)
+
+
 class VPN:
     def __init__(self, settings, candidates, token):
         self.settings = settings
@@ -126,6 +135,7 @@ class VPN:
                 profile = min(available, key=Profile.rank)
                 tunnel = Tunnel(profile.path, self.token)
                 self.active = profile, tunnel, AsyncExitStack()
+            stage = "запуск туннеля"
             try:
                 async with asyncio.timeout(self.settings.connect):
                     if tunnel.bot is None:
@@ -135,6 +145,7 @@ class VPN:
                     if not tunnel.alive():
                         raise ConnectionError
                     start = monotonic()
+                    stage = "Telegram getMe"
                     await tunnel.bot.get_me()
                     self.checked = monotonic()
                     profile.latency = self.checked - start
@@ -146,8 +157,9 @@ class VPN:
                 await self.disconnect()
                 raise
             except Exception as error:
-                # Proxy exceptions can include credentials or a token-bearing URL.
-                logger.warning("VPN %s недоступен (%s)", profile.path.name, type(error).__name__)
+                status = await tunnel.handshake_status() if profile.path.suffix == ".conf" else ""
+                logger.warning("VPN %s недоступен на этапе %s (%s%s)",
+                               profile.path.name, stage, error_chain(error), status)
                 await self.disconnect(failed=True)
         return None
 
@@ -169,3 +181,22 @@ class VPN:
                     await self.disconnect(failed=True)
                 elif self.active:
                     self.idle_task = asyncio.create_task(self.expire())
+
+
+async def check_connection():
+    from config import LOG_LEVEL, TELEGRAM_BOT_TOKEN
+
+    logging.basicConfig(level=LOG_LEVEL)
+    if not TELEGRAM_BOT_TOKEN:
+        raise SystemExit("Задайте TELEGRAM_BOT_TOKEN")
+    vpn = VPN(Settings.from_env(), profiles(), TELEGRAM_BOT_TOKEN)
+    try:
+        async with vpn.lease() as bot:
+            if bot is None:
+                raise SystemExit("Проверка VPN не пройдена")
+    finally:
+        await vpn.close()
+
+
+if __name__ == "__main__":
+    asyncio.run(check_connection())

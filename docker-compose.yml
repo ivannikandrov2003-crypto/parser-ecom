@@ -113,9 +113,11 @@ services:
 
   telegram:
     <<: *app-image
-    restart: on-failure
     command: ["python", "-m", "app.telegram_worker"]
+    restart: on-failure
     depends_on:
+      postgres:
+        condition: service_healthy
       migrate:
         condition: service_completed_successfully
     environment:

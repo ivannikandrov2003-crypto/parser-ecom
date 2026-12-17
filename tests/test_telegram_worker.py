@@ -51,3 +51,27 @@ class TelegramPublishTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(delay, worker.RETRY_SECONDS)
         db.execute.assert_awaited_once()
         self.assertEqual(db.execute.await_args.args[1], (worker.RETRY_SECONDS, 7))
+
+
+class DatabaseRestartTests(unittest.IsolatedAsyncioTestCase):
+    async def test_shutdown_retries_without_claiming(self):
+        error = worker.OperationalError("FATAL:  the database system is shutting down")
+        stop = asyncio.Event()
+
+        async def finish(delay):
+            self.assertEqual(delay, worker.POLL_SECONDS)
+            stop.set()
+            return True
+
+        async def wait(coro, delay):
+            coro.close()
+            return await finish(delay)
+
+        with patch.object(worker, "connect_async", side_effect=error), \
+                patch.object(worker.asyncio, "Event", return_value=stop), \
+                patch.object(worker.asyncio, "wait_for", side_effect=wait), \
+                patch.object(asyncio.get_running_loop(), "add_signal_handler"), \
+                patch.object(worker, "claim") as claim, self.assertLogs(worker.logger, level="WARNING") as logs:
+            await worker.run(AsyncMock(), "@test")
+        claim.assert_not_awaited()
+        self.assertEqual(logs.records[0].levelname, "WARNING")

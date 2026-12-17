@@ -24,7 +24,7 @@ from aiogram.types import LinkPreviewOptions
 from aiogram.utils.token import TokenValidationError
 from aiohttp import ClientConnectorError
 from aiohttp_socks import ProxyConnectionError, ProxyError, ProxyTimeoutError
-from psycopg import Error
+from psycopg import Error, OperationalError
 
 from config import (
     LOG_LEVEL, TELEGRAM_BOT_TOKEN, TELEGRAM_CHANNEL_ID, TELEGRAM_CHANNEL_NAME,
@@ -177,12 +177,21 @@ async def run(bot, channel, vpn=None):
             delay = POLL_SECONDS
             try:
                 async with await connect_async() as db:
+                    if stop.is_set():
+                        break
                     async with try_lock_async(db, TELEGRAM_LOCK) as acquired:
                         if acquired:
                             if vpn:
                                 delay = await publish_via_vpn(db, vpn, channel)
                             else:
                                 delay = await publish_next(db, bot, channel)
+            except OperationalError as error:
+                if stop.is_set():
+                    break
+                if error.sqlstate in ("57P01", "57P02", "57P03") or "the database system is shutting down" in str(error):
+                    logger.warning("PostgreSQL перезапускается. Повтор через %s с", POLL_SECONDS)
+                else:
+                    logger.exception("Ошибка подключения к PostgreSQL при публикации в Telegram")
             except Error:
                 logger.exception("Ошибка PostgreSQL при публикации в Telegram")
             try:

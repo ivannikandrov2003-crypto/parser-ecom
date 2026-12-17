@@ -38,17 +38,30 @@ def bound_socket(info):
         raise
 
 
+class TunnelDNSError(OSError):
+    """DNS through the tunnel failed before a Telegram request could start."""
+
+
 class TunnelDNS(AbstractResolver):
-    def __init__(self, server):
-        self.server = str(IPv4Address(server))
+    def __init__(self, server, fallback=None):
+        self.servers = (str(IPv4Address(server)), str(IPv4Address(fallback or server)))
 
     async def resolve(self, host, port=0, family=socket.AF_INET):
         if host != "api.telegram.org":
             raise OSError("Unexpected Telegram destination")
+        # A cold WireGuard handshake can outlast the first UDP query.
+        for server in self.servers:
+            try:
+                return await self.query(server, host, port)
+            except OSError as error:
+                last_error = error
+        raise TunnelDNSError("Tunnel DNS failed") from last_error
+
+    async def query(self, server, host, port):
         loop = asyncio.get_running_loop()
         query = dns.message.make_query(host, "A")
         with bound_socket((socket.AF_INET, socket.SOCK_DGRAM, 0)) as sock:
-            await loop.sock_connect(sock, (self.server, 53))
+            await loop.sock_connect(sock, (server, 53))
             await loop.sock_sendall(sock, query.to_wire())
             data = await asyncio.wait_for(loop.sock_recv(sock, 4096), 4)
         answer = dns.message.from_wire(data)
@@ -68,9 +81,10 @@ class TunnelDNS(AbstractResolver):
 class TunnelSession(AiohttpSession):
     """Use only the selected connector. A lease serializes getMe and sendMessage."""
 
-    def __init__(self, *, via_xray):
+    def __init__(self, *, via_xray, fallback_dns=None):
         super().__init__(timeout=15)
         self.via_xray = via_xray
+        self.fallback_dns = fallback_dns
         self.started = False
 
     async def create_session(self):
@@ -81,7 +95,7 @@ class TunnelSession(AiohttpSession):
             connector = ProxyConnector.from_url(f"socks5://127.0.0.1:{SOCKS_PORT}", rdns=True, ssl=context)
         else:
             connector = TCPConnector(socket_factory=bound_socket, family=socket.AF_INET, ssl=context,
-                                     resolver=TunnelDNS(os.getenv("TELEGRAM_VPN_DNS", "1.1.1.1")))
+                                     resolver=TunnelDNS(os.getenv("TELEGRAM_VPN_DNS", "1.1.1.1"), self.fallback_dns))
         trace = TraceConfig()
         trace.on_request_start.append(self.request_start)
         trace.on_request_headers_sent.append(self.headers_sent)
@@ -131,6 +145,18 @@ def xray_config(data):
             "inbounds": [{"listen": "127.0.0.1", "port": SOCKS_PORT, "protocol": "socks",
                           "settings": {"auth": "noauth", "udp": False}}],
             "outbounds": [outbound]}
+
+
+def profile_dns(data):
+    for line in data.splitlines():
+        key, _, value = line.partition("=")
+        if key.strip().lower() == "dns":
+            for item in value.split("#")[0].split(","):
+                try:
+                    return str(IPv4Address(item.strip()))
+                except ValueError:
+                    continue
+    return None
 
 
 def wireguard_config(data):
@@ -233,7 +259,29 @@ class Tunnel:
         except OSError:
             return False
 
+    async def handshake_status(self):
+        if not self.device or self.path.suffix != ".conf":
+            return ""
+        try:
+            proc = await asyncio.create_subprocess_exec(
+                "wg", "show", DEVICE, "latest-handshakes",
+                stdout=asyncio.subprocess.PIPE, stderr=DEVNULL,
+            )
+            try:
+                output, _ = await asyncio.wait_for(proc.communicate(), 1)
+            finally:
+                await terminate(proc)
+            if not proc.returncode:
+                # Only report whether a handshake occurred. Never log peer keys.
+                if any(int(line.split()[-1]) for line in output.splitlines() if line.strip()):
+                    return ", WireGuard handshake был"
+                return ", WireGuard handshake отсутствует"
+        except (OSError, ValueError):
+            pass
+        return ""
+
     async def start(self, data, tmp):
+        fallback_dns = None
         config = tmp / "client.conf"
         if self.path.suffix in (".json", ".vless"):
             config = tmp / "client.json"
@@ -249,6 +297,7 @@ class Tunnel:
                     await asyncio.sleep(.1)
             raise ConnectionError
         if self.path.suffix == ".conf":
+            fallback_dns = profile_dns(data)
             content, address, mtu = wireguard_config(data)
             config.write_text(content)
             await command("ip", "link", "add", DEVICE, "type", "wireguard")
@@ -274,7 +323,7 @@ class Tunnel:
         await command("ip", "route", "add", "default", "dev", DEVICE, "table", TABLE)
         await command("ip", "rule", "add", "priority", TABLE, "oif", DEVICE, "lookup", TABLE)
         self.rule = True
-        return TunnelSession(via_xray=False)
+        return TunnelSession(via_xray=False, fallback_dns=fallback_dns)
 
     @asynccontextmanager
     async def open(self):

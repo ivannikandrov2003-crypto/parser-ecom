@@ -1,7 +1,6 @@
 """Веб-приложение для чтения и обновления новостной ленты."""
 
 import logging
-from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI, Request
@@ -17,17 +16,10 @@ logging.basicConfig(level=LOG_LEVEL)
 logger = logging.getLogger(__name__)
 
 if ADMIN_PASSWORD:
-    from .admin import admin_app, configure_admin
+    from .admin import admin_app
 
 
-@asynccontextmanager
-async def lifespan(_app):
-    if ADMIN_PASSWORD:
-        await configure_admin()
-    yield
-
-
-app = FastAPI(title="Новости e-commerce", lifespan=lifespan)
+app = FastAPI(title="Новости e-commerce")
 app.mount("/static", StaticFiles(directory=Path(__file__).with_name("static")), name="static")
 app.include_router(router)
 if ADMIN_PASSWORD:

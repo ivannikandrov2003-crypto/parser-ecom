@@ -1,40 +1,69 @@
-{% extends "admin/layout.html" %}
-{% block title %}{{ "Админ-панель" if user.role == "admin" else "Панель редактора" }} · Новости e-commerce{% endblock %}
-{% block heading %}{{ "Админ-панель" if user.role == "admin" else "Панель редактора" }}{% endblock %}
-{% block content %}
-        {% if collection_notice %}<p class="status" role="status">{{ collection_notice }}</p>{% endif %}
-        <dl class="admin-stats">
-            <div><dt>Источники</dt><dd>{{ source_count }}</dd></div>
-            <div><dt>В ленте</dt><dd>{{ stats.published }}</dd></div>
-            <div><dt>Ждут обработки</dt><dd>{{ stats.pending }}</dd></div>
-            <div><dt>Реакции</dt><dd>{{ stats.reactions }}</dd></div>
-        </dl>
+<!doctype html>
+<html lang="ru">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Обзор · Админ-панель</title>
+    <link rel="stylesheet" href="/static/feed.css">
+    <link rel="stylesheet" href="/static/admin.css">
+    {% set busy = stats.state in ("queued", "running") %}
+    {% if busy %}<meta http-equiv="refresh" content="5">{% endif %}
+</head>
+<body>
+    {% include "admin/header.html" %}
+    <main class="layout admin-main">
         <section class="admin-section">
             <div class="admin-section__heading">
                 <div>
-                    <h2>Сбор новостей</h2>
-                    <p>{{ state_labels[stats.state] }}{% if stats.finished_at %} · последний запуск завершён {{ stats.finished_at.astimezone(moscow).strftime("%d.%m.%Y, %H:%M МСК") }}{% endif %}</p>
+                    <h2>Сбор новостей <span class="state {{ stats.state }}" role="status">{{ state_labels[stats.state] }}</span></h2>
+                    {% if busy %}
+                    <p>Статус обновляется автоматически каждые 5 секунд.</p>
+                    {% elif stats.state == "failed" %}
+                    <p>Не удалось собрать новости. Попробуйте запустить сбор ещё раз.</p>
+                    {% elif stats.finished_at %}
+                    <p>Последний сбор завершён {{ stats.finished_at.astimezone(moscow).strftime("%d.%m.%Y в %H:%M МСК") }}</p>
+                    {% else %}
+                    <p>Дождитесь автоматического сбора или запустите его вручную.</p>
+                    {% endif %}
+                    {% if stats.result and not busy %}
+                    <p>Собрано материалов — {{ stats.result.collected }} · Ошибок источников — {{ stats.result.failed_sources }} · Ошибок загрузки — {{ stats.result.failed_articles }}</p>
+                    {% endif %}
                 </div>
-                {% if user.role == "admin" %}
                 <form method="post" action="{{ url_for('admin:collect').path }}">
-                    <button class="button button--secondary" type="submit" {% if stats.state in ("queued", "running") %}disabled{% endif %}>Запустить сбор</button>
+                    <button class="button button--refresh" type="submit"{% if busy %} disabled{% endif %}>{{ "В очереди" if stats.state == "queued" else "Идёт сбор…" if busy else "Обновить новости" }}</button>
                 </form>
-                {% endif %}
             </div>
-            {% if stats.result %}
-            <p>Собрано {{ stats.result.collected }} · ошибок источников {{ stats.result.failed_sources }} · ошибок загрузки статей {{ stats.result.failed_articles }}</p>
-            {% endif %}
         </section>
+        <dl class="admin-stats">
+            <div><dt>Источники</dt><dd>{{ source_count }}</dd><dd class="detail">Настроено для сбора</dd></div>
+            <div><dt>В ленте</dt><dd>{{ stats.published }}</dd><dd class="detail">Источников в ленте — {{ stats.published_sources }}</dd></div>
+            <div><dt>Ждут обработки</dt><dd>{{ stats.pending }}</dd><dd class="detail">Из них ждут повтора — {{ stats.retrying }}</dd></div>
+            <div><dt><a href="{{ url_for('admin:popularity').path }}">Реакции →</a></dt><dd>{{ stats.likes + stats.dislikes }}</dd><dd class="detail">👍 {{ stats.likes }} · 👎 {{ stats.dislikes }}</dd></div>
+        </dl>
+        {% if stats.needs_review %}
+        <p class="status" data-state="warning"><strong>Требуют проверки — {{ stats.needs_review }}.</strong> Автоматические попытки классификации закончились. Эти материалы исключены из очереди.</p>
+        {% endif %}
         <section class="admin-section">
-            <h2>Последние новости</h2>
+            <div class="admin-section__heading">
+                <h2>Последние новости</h2>
+                <a href="{{ url_for('admin:editorial_feed').path }}">Все новости →</a>
+            </div>
             <ul class="admin-items">
                 {% for news in recent_news %}
-                <li><a href="{{ news.source }}" rel="noopener noreferrer" target="_blank">{{ news.header }}</a>
-                    <time datetime="{{ news.published_at.isoformat() }}">{{ news.source_name }} · {{ news.published_at.astimezone(moscow).strftime("%d.%m.%Y, %H:%M МСК") }}</time>
-                    <p>Лайки {{ news.likes }} · Дизлайки {{ news.dislikes }}</p></li>
+                <li>
+                    <div>
+                        <strong>{{ news.header }}</strong>
+                        <p><a href="{{ news.source }}" rel="noopener noreferrer" target="_blank">{{ news.source_name }} ↗</a>
+                        · <time>{{ news.published_at.astimezone(moscow).strftime("%d.%m.%Y в %H:%M МСК") }}</time>
+                        · 👍 {{ news.likes }} · 👎 {{ news.dislikes }}</p>
+                    </div>
+                    <a class="button button--secondary" href="{{ url_for('admin:editorial_feed').path }}?news_id={{ news.id }}">Редактировать</a>
+                </li>
                 {% else %}
-                <li>Новостей пока нет.</li>
+                <li>После обработки здесь появятся последние публикации.</li>
                 {% endfor %}
             </ul>
         </section>
-{% endblock %}
+    </main>
+</body>
+</html>

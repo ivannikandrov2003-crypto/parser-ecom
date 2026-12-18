@@ -1,0 +1,11 @@
+<header class="masthead">
+    <div class="layout admin-header">
+        <h1>Админ-панель</h1>
+        <nav aria-label="Управление новостями">
+            <a href="{{ url_for('admin:dashboard').path }}"{% if section == "dashboard" %} aria-current="page"{% endif %}>Обзор</a>
+            <a href="{{ url_for('admin:editorial_feed').path }}"{% if editable %} aria-current="page"{% endif %}>Новости</a>
+            <a href="{{ url_for('admin:popularity').path }}"{% if section == "popularity" %} aria-current="page"{% endif %}>Популярность</a>
+        </nav>
+        <a href="{{ url_for('news_feed').path }}">Публичная лента ↗</a>
+    </div>
+</header>

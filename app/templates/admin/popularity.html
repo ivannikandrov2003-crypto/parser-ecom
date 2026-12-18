@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="ru">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Популярность новостей · Админ-панель</title>
+    <link rel="stylesheet" href="/static/feed.css">
+    <link rel="stylesheet" href="/static/admin.css">
+</head>
+<body>
+    {% include "admin/header.html" %}
+    <main class="layout admin-main">
+        <h2 class="feed-heading">Популярность новостей</h2>
+        <p class="feed-hint">Публикаций в ленте — {{ total.articles }}. Выберите показатель, чтобы изменить оба рейтинга.</p>
+        <nav class="metrics" aria-label="Сортировка рейтингов">
+            {% for key, label in metrics.items() %}
+            <a href="?metric={{ key }}"{% if metric == key %} aria-current="page"{% endif %}>
+                {{ label }} <strong>{{ total[key] }}</strong>
+            </a>
+            {% endfor %}
+        </nav>
+        {% if total.reactions %}
+        <p class="ratio">Доля положительных реакций <strong>{{ '%.1f'|format(100 * total.likes / total.reactions)|replace('.0', '')|replace('.', ',') }}%</strong>
+            <meter min="0" max="{{ total.reactions }}" value="{{ total.likes }}" aria-label="Лайки среди всех реакций"></meter>
+            {{ total.likes }} из {{ total.reactions }}
+        </p>
+        {% else %}
+        <p>Пока нет реакций для расчёта доли лайков.</p>
+        {% endif %}
+        <div class="rankings">
+            {% for heading, rows in [("Топ-10 новостей", articles), ("Топ-10 источников", sources)] %}
+            <section class="admin-section">
+                <div class="admin-section__heading"><h2>{{ heading }}</h2><strong>{{ metrics[metric] }}</strong></div>
+                <ol class="ranking">
+                    {% for row in rows %}
+                    <li>
+                        <span>{{ row.position }}</span>
+                        <div>
+                            {% if row.kind == "news" %}
+                            <a href="{{ url_for('admin:editorial_feed').path }}?news_id={{ row.id }}">{{ row.title }}</a>
+                            <p>{{ row.source_name }} · 👍 {{ row.likes }} · 👎 {{ row.dislikes }}</p>
+                            {% else %}
+                            <strong>{{ row.source_name }}</strong>
+                            <p>Публикаций — {{ row.articles }} · 👍 {{ row.likes }} · 👎 {{ row.dislikes }}</p>
+                            {% endif %}
+                        </div>
+                        <strong>{{ row[metric] }}</strong>
+                    </li>
+                    {% else %}
+                    <li>По этому показателю пока нет данных.</li>
+                    {% endfor %}
+                </ol>
+            </section>
+            {% endfor %}
+        </div>
+        <p class="method">В рейтингах учитываются только публикации из текущей ленты с ненулевым показателем. Для источников действия суммируются по всем их публикациям.</p>
+        <p class="method">Копирования учитываются после успешной записи в буфер, переходы — по нажатию на ссылку первоисточника. Оба счётчика работают только в публичной ленте с момента их включения.</p>
+    </main>
+</body>
+</html>

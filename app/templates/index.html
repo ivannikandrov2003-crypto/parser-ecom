@@ -3,41 +3,37 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Новости e-commerce</title>
+    <title>{% if editable %}Управление новостями · {% endif %}Новости e-commerce</title>
     <link rel="stylesheet" href="{{ url_for('static', path='feed.css').path }}">
+    {% if editable %}<link rel="stylesheet" href="/static/admin.css">{% endif %}
     <script src="{{ url_for('static', path='feed.js').path }}" defer></script>
 </head>
 <body>
+    {% if editable %}
+    {% include "admin/header.html" %}
+    {% else %}
     <header class="masthead">
         <div class="layout masthead__inner">
             <h1><a href="{{ feed_url }}">Новости e-commerce</a></h1>
-            <div class="masthead__actions">
-                {% if editable %}
-                <a href="{{ url_for('news_feed').path }}">Публичная лента</a>
-                <a href="{{ url_for('admin:dashboard').path }}">Панель</a>
-                {% elif has_editorial_feed %}
-                <a href="{{ url_for('admin:editorial_feed').path }}">Редактировать новости</a>
-                {% endif %}
-                <button class="button button--refresh" id="refresh" type="button"
-                        data-endpoint="{{ url_for('refresh_news').path }}" data-feed="{{ feed_url }}">
-                    Обновить
-                </button>
-            </div>
+            {% if admin_enabled %}<a href="{{ url_for('admin:dashboard').path }}">Войти в админку</a>{% endif %}
         </div>
     </header>
+    {% endif %}
 
     <main class="layout feed">
-        <p class="status" id="refresh-status" role="status" hidden></p>
-
+        {% if editable %}
+        <h2 class="feed-heading">{{ "Редактирование новости" if single_post else "Управление новостями" }}</h2>
+        <p class="feed-hint">После сохранения изменения сразу появятся в публичной ленте.</p>
+        {% endif %}
         {% if error_message %}
         <section class="empty" aria-labelledby="feed-error">
             <h2 id="feed-error">{{ error_message }}</h2>
             <a class="button button--secondary" href="">Повторить загрузку</a>
         </section>
         {% elif cards %}
-        <div class="news-grid">
+        <div class="news-grid{% if single_post %} single-post{% endif %}">
             {% for card in cards %}
-            <article class="news-card" id="news-{{ card.id }}" aria-label="{{ card.title }}">
+            <article class="news-card"{% if not editable %} data-events="{{ url_for('record_event', news_id=card.id).path }}"{% endif %} id="news-{{ card.id }}" aria-label="{{ card.title }}">
                 <div class="news-card__meta">
                     <time datetime="{{ card.published_at.isoformat() }}">{{ card.display_date }}</time>
                     {% if card.is_feed_excerpt %}<span>По анонсу RSS</span>{% endif %}
@@ -65,7 +61,7 @@
                     <p class="reaction-status" role="status"></p>
                 </div>
                 {% if editable %}
-                <details class="news-card__editor">
+                <details class="news-card__editor"{% if single_post %} open{% endif %}>
                     <summary class="button button--secondary">Редактировать</summary>
                     <form class="post-form" data-post-edit="{{ url_for('admin:edit_post', news_id=card.id).path }}"
                           data-version="{{ card.edit_version }}">
@@ -75,7 +71,8 @@
                         <label for="edit-text-{{ card.id }}">Текст поста</label>
                         <textarea id="edit-text-{{ card.id }}" name="text" rows="6"
                                   maxlength="{{ text_max_length }}" required>{{ card.edit_text }}</textarea>
-                        <button class="button button--secondary" type="submit">Сохранить</button>
+                        <button class="button button--secondary" type="submit">Сохранить изменения</button>
+                        <button class="button button--secondary" type="reset">Отменить</button>
                         <p class="post-status" data-edit-status role="status"></p>
                     </form>
                 </details>
@@ -85,11 +82,13 @@
         </div>
         {% else %}
         <section class="empty" aria-labelledby="feed-empty">
-            {% if first_page_url %}
+            {% if single_post %}
+            <h2 id="feed-empty">Новость не найдена</h2>
+            {% elif first_page_url %}
             <h2 id="feed-empty">Более ранних публикаций нет</h2>
             {% else %}
             <h2 id="feed-empty">Публикаций пока нет</h2>
-            <p>Нажмите «Обновить», чтобы загрузить новости из RSS.</p>
+            <p>Новости появятся здесь после автоматического сбора и обработки.</p>
             {% endif %}
         </section>
         {% endif %}

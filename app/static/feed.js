@@ -1,85 +1,3 @@
-const refresh = document.querySelector("#refresh");
-const statusBanner = document.querySelector("#refresh-status");
-const resultKey = "news-feed-refresh-result";
-
-function showStatus(message, state) {
-    statusBanner.textContent = message;
-    statusBanner.dataset.state = state;
-    statusBanner.hidden = false;
-}
-
-try {
-    const savedResult = sessionStorage.getItem(resultKey);
-    if (savedResult) {
-        const { message, state } = JSON.parse(savedResult);
-        sessionStorage.removeItem(resultKey);
-        showStatus(message, state);
-    }
-} catch {
-    // Обновление остаётся доступным при отключённом хранилище браузера.
-}
-
-refresh.addEventListener("click", async () => {
-    refresh.disabled = true;
-    refresh.setAttribute("aria-busy", "true");
-    showStatus("Сбор поставлен в очередь…", "loading");
-
-    try {
-        const response = await fetch(refresh.dataset.endpoint, { method: "POST" });
-        if (!response.ok) {
-            const error = await response.json().catch(() => ({}));
-            throw new Error(error.detail || "Не удалось запустить сбор.");
-        }
-
-        const deadline = Date.now() + 120_000;
-        while (Date.now() < deadline) {
-            await new Promise(resolve => setTimeout(resolve, 2_000));
-            const statusResponse = await fetch(refresh.dataset.endpoint);
-            if (!statusResponse.ok) throw new Error("Не удалось получить состояние обработки.");
-
-            const status = await statusResponse.json();
-            if (status.state === "failed") throw new Error("Не удалось прочитать ни один источник.");
-            if (status.state !== "done") {
-                showStatus("Читаем источники и собираем новости…", "loading");
-                continue;
-            }
-
-            const result = status.result;
-            const excerpts = result.collected_excerpts ?? 0;
-            const deferred = result.deferred_sources ?? 0;
-            const ready = status.pending - status.retrying;
-            const message = [
-                `Собрано: ${result.collected}, из них по анонсам: ${excerpts}.`,
-                `Отложено источников: ${deferred}.`,
-                `Ожидают обработки: ${ready}. Ожидают повтора: ${status.retrying}.`,
-                `Требуют проверки: ${status.needs_review}.`,
-                `Ошибок загрузки статей: ${result.failed_articles}. Ошибок чтения источников: ${result.failed_sources}.`,
-            ].join(" ");
-            if (ready > 0) {
-                showStatus(message, "loading");
-                continue;
-            }
-            rememberResult(message, status.pending || status.needs_review || deferred || result.failed_articles || result.failed_sources ? "warning" : "success");
-            return;
-        }
-        rememberResult("Обработка продолжается в фоне. Готовые новости появятся в ленте.", "warning");
-    } catch (error) {
-        const message = error instanceof TypeError ? "Не удалось связаться с сервером." : error.message;
-        showStatus(message, "error");
-        refresh.disabled = false;
-        refresh.removeAttribute("aria-busy");
-    }
-});
-
-function rememberResult(message, state) {
-    try {
-        sessionStorage.setItem(resultKey, JSON.stringify({ message, state }));
-    } catch {
-        // Переход к началу ленты доступен без временного хранилища.
-    }
-    window.location.assign(refresh.dataset.feed);
-}
-
 const copyStatus = document.querySelector("#copy-status");
 const copyDialog = document.querySelector("#copy-dialog");
 const copyText = copyDialog.querySelector("textarea");
@@ -111,6 +29,7 @@ for (const button of document.querySelectorAll("[data-copy]")) {
             }
         }
 
+        recordEvent(button.closest(".news-card"), "copy");
         button.textContent = "Скопировано";
         copyStatus.textContent = "Текст публикации скопирован.";
         clearTimeout(resetLabel);
@@ -126,6 +45,11 @@ for (const form of document.querySelectorAll("[data-post-edit]")) {
     const text = form.elements.namedItem("text");
     const save = form.querySelector("button");
     const status = form.querySelector("[data-edit-status]");
+
+    form.addEventListener("reset", () => {
+        status.textContent = "";
+        form.closest("details").open = false;
+    });
 
     form.addEventListener("submit", async event => {
         event.preventDefault();
@@ -233,4 +157,17 @@ for (const group of document.querySelectorAll("[data-reactions]")) {
             }
         });
     }
+}
+
+function recordEvent(card, event) {
+    if (!card.dataset.events) return;
+    fetch(card.dataset.events + "?event=" + event, { method: "POST", keepalive: true }).catch(() => {});
+}
+
+for (const card of document.querySelectorAll("[data-events]")) {
+    const source = card.querySelector(".news-card__link");
+    source.addEventListener("click", () => recordEvent(card, "source"));
+    source.addEventListener("auxclick", event => {
+        if (event.button === 1) recordEvent(card, "source");
+    });
 }

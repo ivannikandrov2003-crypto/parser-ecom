@@ -80,7 +80,7 @@ async def news_feed(
 
 
 async def render_feed(
-    request: Request, before_time: int | None, before_url: str | None, *, editable: bool = False,
+    request: Request, before_time: int | None, before_url: str | None, *, editable: bool = False, news_id: int | None = None,
 ) -> HTMLResponse:
     if (before_time is None) != (before_url is None):
         raise HTTPException(422, "Для перехода нужны дата и URL последней статьи")
@@ -95,7 +95,9 @@ async def render_feed(
     status_code = 200
     try:
         async with await connect_async() as db:
-            if position is None:
+            if news_id is not None:
+                cursor = await db.execute(NEWS_SELECT + " AND n.id = %s", (news_id,))
+            elif position is None:
                 cursor = await db.execute(
                     NEWS_SELECT + " ORDER BY r.published_at DESC, r.source ASC LIMIT %s",
                     (PAGE_SIZE + 1,),
@@ -147,7 +149,8 @@ async def render_feed(
             "channel_name": TELEGRAM_CHANNEL_NAME,
             "channel_url": TELEGRAM_CHANNEL_URL,
             "editable": editable,
-            "has_editorial_feed": bool(ADMIN_PASSWORD),
+            "admin_enabled": bool(ADMIN_PASSWORD),
+            "single_post": news_id is not None,
             "title_max_length": NEWS_TITLE_MAX_LENGTH,
             "text_max_length": NEWS_TEXT_MAX_LENGTH,
         },
@@ -236,38 +239,48 @@ async def react_to_news(news_id: int, vote: ReactionInput, request: Request):
         return await cursor.fetchone()
 
 
+@router.post("/api/news/{news_id}/events", status_code=204)
+async def record_event(request: Request, news_id: int, event: Literal["copy", "source"]):
+    if request.headers.get("origin") != f"{request.url.scheme}://{request.url.netloc}":
+        raise HTTPException(403, "Действие доступно со страницы ленты")
+    if not 0 < news_id < 2**63:
+        raise HTTPException(404, NEWS_NOT_FOUND)
+    column = {"copy": "copies", "source": "source_clicks"}[event]
+    async with await connect_async() as db:
+        cursor = await db.execute(
+            f"""UPDATE news n SET {column} = n.{column} + 1
+                FROM raw_news r WHERE n.raw_news_id = r.id AND r.checked AND n.id = %s""",
+            (news_id,),
+        )
+        if not cursor.rowcount:
+            raise HTTPException(404, NEWS_NOT_FOUND)
+    return Response(status_code=204)
+
+
+QUEUE_STATS = """
+SELECT
+    count(*) FILTER (WHERE r.classification_failed_at IS NULL) AS pending,
+    count(*) FILTER (WHERE r.classification_failed_at IS NOT NULL) AS needs_review,
+    count(*) FILTER (
+        WHERE r.classification_failed_at IS NULL
+          AND greatest(r.next_attempt_at, o.next_attempt_at) > now()
+    ) AS retrying
+FROM raw_news r
+LEFT JOIN news n ON n.raw_news_id = r.id
+LEFT JOIN search_outbox o ON o.news_id = n.id AND o.operation = 'index'
+WHERE NOT r.checked
+"""
+
+
 @router.get("/api/refresh", name="refresh_status")
 async def refresh_status(response: Response):
     response.headers["Cache-Control"] = "no-store"
     async with await connect_async() as db:
         cursor = await db.execute(
-            """
-            SELECT job.state, job.result, stats.*
-            FROM collection_job job CROSS JOIN LATERAL (
-                SELECT
-                    count(*) FILTER (WHERE r.classification_failed_at IS NULL) AS pending,
-                    count(*) FILTER (WHERE r.classification_failed_at IS NOT NULL) AS needs_review,
-                    count(*) FILTER (
-                        WHERE r.classification_failed_at IS NULL
-                          AND greatest(r.next_attempt_at, o.next_attempt_at) > now()
-                    ) AS retrying
-                FROM raw_news r
-                LEFT JOIN news n ON n.raw_news_id = r.id
-                LEFT JOIN search_outbox o ON o.news_id = n.id AND o.operation = 'index'
-                WHERE NOT r.checked
-            ) stats
-            WHERE job.id = 1
-            """
+            f"""SELECT job.state, job.result, stats.*
+                FROM collection_job job CROSS JOIN ({QUEUE_STATS}) stats WHERE job.id = 1"""
         )
         return (await cursor.fetchone()) | {"telegram": "configured" if TELEGRAM_CONFIGURED else "disabled"}
-
-
-@router.post("/api/refresh", status_code=202)
-async def refresh_news(request: Request):
-    origin = request.headers.get("origin")
-    if origin and urlsplit(origin).netloc != request.headers.get("host"):
-        raise HTTPException(403, "Запустите обновление со страницы ленты")
-    return await queue_collection()
 
 
 async def queue_collection():
@@ -275,5 +288,3 @@ async def queue_collection():
         await db.execute(
             "UPDATE collection_job SET state = 'queued' WHERE id = 1 AND state NOT IN ('queued', 'running')"
         )
-        cursor = await db.execute("SELECT state FROM collection_job WHERE id = 1")
-        return await cursor.fetchone()

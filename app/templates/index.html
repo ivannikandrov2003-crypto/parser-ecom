@@ -52,13 +52,22 @@
                 </div>
                 <div class="news-card__actions">
                     <button class="button button--secondary button--copy" type="button" data-copy>Скопировать</button>
-                    <button class="button button--secondary" type="button" data-comments-toggle
-                            aria-expanded="false" aria-controls="comments-{{ card.id }}">Написать комментарий</button>
+                    <div class="reactions" role="group" aria-label="Оценка новости"
+                         data-reactions="{{ url_for('react_to_news', news_id=card.id).path }}">
+                        {% for value, icon, label, count in [('like', '👍', 'Лайк', card.likes), ('dislike', '👎', 'Дизлайк', card.dislikes)] %}
+                        <button class="reaction" type="button" aria-pressed="false" data-reaction="{{ value }}">
+                            <span class="reaction-icon" aria-hidden="true">{{ icon }}</span>
+                            <span class="visually-hidden">{{ label }}</span>
+                            <span data-count>{{ count or "" }}</span>
+                        </button>
+                        {% endfor %}
+                    </div>
+                    <p class="reaction-status" role="status"></p>
                 </div>
                 {% if editable %}
                 <details class="news-card__editor">
                     <summary class="button button--secondary">Редактировать</summary>
-                    <form class="comment-form" data-post-edit="{{ url_for('admin:edit_post', news_id=card.id).path }}"
+                    <form class="post-form" data-post-edit="{{ url_for('admin:edit_post', news_id=card.id).path }}"
                           data-version="{{ card.edit_version }}">
                         <label for="edit-title-{{ card.id }}">Заголовок</label>
                         <input id="edit-title-{{ card.id }}" name="title" type="text" value="{{ card.title }}"
@@ -67,22 +76,10 @@
                         <textarea id="edit-text-{{ card.id }}" name="text" rows="6"
                                   maxlength="{{ text_max_length }}" required>{{ card.edit_text }}</textarea>
                         <button class="button button--secondary" type="submit">Сохранить</button>
-                        <p class="comment-status" data-edit-status role="status"></p>
+                        <p class="post-status" data-edit-status role="status"></p>
                     </form>
                 </details>
                 {% endif %}
-                <section class="news-card__comments" id="comments-{{ card.id }}" aria-label="Комментарии"
-                         data-comments="{{ url_for('list_news_comments', news_id=card.id).path }}" hidden>
-                    <form class="comment-form">
-                        <label for="comment-body-{{ card.id }}">Комментарий</label>
-                        <textarea id="comment-body-{{ card.id }}" name="body" rows="3"
-                                  maxlength="{{ comment_max_length }}" required></textarea>
-                        <button class="button button--secondary" type="submit">Отправить</button>
-                    </form>
-                    <p class="comment-status" data-comment-status role="status"></p>
-                    <ul class="comment-list" data-comment-list aria-label="Оставленные комментарии"></ul>
-                    <button class="button button--secondary" type="button" data-comments-more hidden>Ещё комментарии</button>
-                </section>
             </article>
             {% endfor %}
         </div>

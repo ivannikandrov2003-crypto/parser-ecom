@@ -3,15 +3,15 @@
 import logging
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Literal
 from urllib.parse import urlencode, urlsplit
+from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse, Response
 from fastapi.templating import Jinja2Templates
 from psycopg import Error
-from psycopg.errors import ForeignKeyViolation
-from pydantic import AnyHttpUrl, AwareDatetime, BaseModel, Field, StringConstraints
+from pydantic import AnyHttpUrl, AwareDatetime, BaseModel, Field
 
 from config import ADMIN_PASSWORD, TELEGRAM_CHANNEL_NAME, TELEGRAM_CHANNEL_URL, TELEGRAM_CONFIGURED
 
@@ -23,20 +23,32 @@ logger = logging.getLogger(__name__)
 router = APIRouter()
 templates = Jinja2Templates(directory=Path(__file__).with_name("templates"))
 PAGE_SIZE = 12
-COMMENTS_PAGE_SIZE = 30
-COMMENT_MAX_LENGTH = 2000
 NEWS_NOT_FOUND = "Новость не найдена"
 FeedBeforeTime = Annotated[int | None, Query(ge=-(2**63), le=2**63 - 1)]
 FeedBeforeUrl = Annotated[str | None, Query(min_length=1, max_length=8191)]
 NEWS_SELECT = """
     SELECT n.id, COALESCE(n.editor_title, r.header) AS header, r.source, r.source_name,
-           r.published_at, n.text, n.edit_version, r.is_feed_excerpt, r.source_footnotes
+           r.published_at, n.text, n.edit_version, n.likes, n.dislikes, r.is_feed_excerpt, r.source_footnotes
     FROM news n JOIN raw_news r ON r.id = n.raw_news_id
     WHERE r.checked
 """
 
 
-class NewsItem(BaseModel):
+class ReactionCounts(BaseModel):
+    likes: int
+    dislikes: int
+
+
+Reaction = Literal["like", "dislike"]
+
+
+class ReactionInput(BaseModel):
+    vote_key: UUID
+    reaction: Reaction | None
+    legacy_reaction: Reaction | None = None
+
+
+class NewsItem(ReactionCounts):
     id: int
     header: str
     text: str
@@ -44,23 +56,6 @@ class NewsItem(BaseModel):
     published_at: AwareDatetime
     is_feed_excerpt: bool = False
     footnotes: list[Footnote] = Field(default_factory=list)
-
-
-class CommentInput(BaseModel):
-    body: Annotated[str, StringConstraints(
-        strip_whitespace=True, min_length=1, max_length=COMMENT_MAX_LENGTH, pattern=r"^[^\x00]+$",
-    )]
-
-
-class NewsComment(BaseModel):
-    id: int
-    body: str
-    created_at: AwareDatetime
-
-
-class NewsCommentPage(BaseModel):
-    comments: list[NewsComment]
-    next_before: str | None = None
 
 
 def render_news(row: dict) -> dict:
@@ -124,7 +119,8 @@ async def render_feed(
     for row in rows[:PAGE_SIZE]:
         rendered = render_news(row)
         cards.append(NewsCard(
-            id=row["id"], url=row["source"], title=row["header"], source=row["source_name"],
+            id=row["id"], likes=row["likes"], dislikes=row["dislikes"],
+            url=row["source"], title=row["header"], source=row["source_name"],
             published_at=row["published_at"], summary=rendered["text"], is_feed_excerpt=row["is_feed_excerpt"],
             footnotes=rendered["footnotes"], edit_text=row["text"] if editable else None,
             edit_version=str(row["edit_version"]) if editable else None,
@@ -150,7 +146,6 @@ async def render_feed(
             "error_message": error_message,
             "channel_name": TELEGRAM_CHANNEL_NAME,
             "channel_url": TELEGRAM_CHANNEL_URL,
-            "comment_max_length": COMMENT_MAX_LENGTH,
             "editable": editable,
             "has_editorial_feed": bool(ADMIN_PASSWORD),
             "title_max_length": NEWS_TITLE_MAX_LENGTH,
@@ -186,60 +181,59 @@ async def get_news(news_id: int):
     return render_news(row)
 
 
-@router.get("/api/news/{news_id}/comments", response_model=NewsCommentPage)
-async def list_news_comments(
-    news_id: int, response: Response,
-    before: Annotated[int | None, Query(ge=1, le=2**63 - 1)] = None,
-):
-    if not 0 < news_id < 2**63:
-        raise HTTPException(404, NEWS_NOT_FOUND)
-    async with await connect_async() as db:
-        cursor = await db.execute(
-            """SELECT c.id, c.body, c.created_at
-               FROM news n
-               JOIN raw_news r ON r.id = n.raw_news_id AND r.checked
-               LEFT JOIN LATERAL (
-                   SELECT id, body, created_at FROM news_comments
-                   WHERE news_id = n.id AND (%(before)s::bigint IS NULL OR id < %(before)s)
-                   ORDER BY id DESC LIMIT %(limit)s
-               ) c ON true
-               WHERE n.id = %(news_id)s
-               ORDER BY c.id DESC""",
-            {"news_id": news_id, "before": before, "limit": COMMENTS_PAGE_SIZE + 1},
-        )
-        rows = await cursor.fetchall()
-    if not rows:
-        raise HTTPException(404, NEWS_NOT_FOUND)
-    comments = [row for row in rows[:COMMENTS_PAGE_SIZE] if row["id"] is not None]
-    response.headers["Cache-Control"] = "no-store"
-    return {
-        "comments": comments,
-        "next_before": str(comments[-1]["id"]) if len(rows) > COMMENTS_PAGE_SIZE else None,
-    }
-
-
-@router.post("/api/news/{news_id}/comments", response_model=NewsComment, status_code=201)
-async def add_news_comment(news_id: int, comment: CommentInput, request: Request):
+@router.post("/api/news/{news_id}/reactions", response_model=ReactionCounts)
+async def react_to_news(news_id: int, vote: ReactionInput, request: Request):
     if not 0 < news_id < 2**63:
         raise HTTPException(404, NEWS_NOT_FOUND)
     origin = request.headers.get("origin")
     if origin and urlsplit(origin).netloc != request.headers.get("host"):
-        raise HTTPException(403, "Отправьте комментарий со страницы ленты")
-    try:
-        async with await connect_async() as db:
+        raise HTTPException(403, "Оцените новость со страницы ленты")
+    async with await connect_async() as db, db.transaction():
+        # Сериализуем изменения голоса и общих счётчиков одной новости.
+        cursor = await db.execute(
+            """SELECT n.likes, n.dislikes FROM news n JOIN raw_news r ON r.id = n.raw_news_id
+               WHERE n.id = %s AND r.checked FOR UPDATE OF n""",
+            (news_id,),
+        )
+        counts = await cursor.fetchone()
+        if counts is None:
+            raise HTTPException(404, NEWS_NOT_FOUND)
+
+        cursor = await db.execute(
+            "SELECT reaction FROM news_reactions WHERE news_id = %s AND vote_key = %s",
+            (news_id, vote.vote_key),
+        )
+        saved = await cursor.fetchone()
+        previous = saved["reaction"] if saved else None
+        if not saved and vote.legacy_reaction:
+            # Старый браузер хранит только выбор. Списывать можно лишь голоса без ключа.
             cursor = await db.execute(
-                """INSERT INTO news_comments (news_id, body)
-                   SELECT n.id, %s FROM news n JOIN raw_news r ON r.id = n.raw_news_id
-                   WHERE n.id = %s AND r.checked
-                   RETURNING id, body, created_at""",
-                (comment.body, news_id),
+                "SELECT count(*) AS keyed FROM news_reactions WHERE news_id = %s AND reaction = %s",
+                (news_id, vote.legacy_reaction),
             )
-            row = await cursor.fetchone()
-    except ForeignKeyViolation:
-        row = None
-    if row is None:
-        raise HTTPException(404, NEWS_NOT_FOUND)
-    return row
+            if counts[vote.legacy_reaction + "s"] > (await cursor.fetchone())["keyed"]:
+                previous = vote.legacy_reaction
+
+        if vote.reaction is None:
+            await db.execute(
+                "DELETE FROM news_reactions WHERE news_id = %s AND vote_key = %s",
+                (news_id, vote.vote_key),
+            )
+        else:
+            await db.execute(
+                """INSERT INTO news_reactions (news_id, vote_key, reaction) VALUES (%s, %s, %s)
+                   ON CONFLICT (news_id, vote_key) DO UPDATE SET reaction = EXCLUDED.reaction""",
+                (news_id, vote.vote_key, vote.reaction),
+            )
+        if previous == vote.reaction:
+            return counts
+        cursor = await db.execute(
+            """UPDATE news SET likes = likes + %s, dislikes = dislikes + %s
+               WHERE id = %s RETURNING likes, dislikes""",
+            ((vote.reaction == "like") - (previous == "like"),
+             (vote.reaction == "dislike") - (previous == "dislike"), news_id),
+        )
+        return await cursor.fetchone()
 
 
 @router.get("/api/refresh", name="refresh_status")

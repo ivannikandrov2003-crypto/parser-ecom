@@ -15,6 +15,8 @@ class NewsCard(BaseModel):
     """Поля статьи, которые выводятся в ленте."""
 
     id: int
+    likes: int
+    dislikes: int
     url: AnyHttpUrl
     title: str
     source: str

@@ -141,22 +141,17 @@ async def dashboard(request: Request, user: Annotated[PanelUser, Depends(current
             """SELECT state, finished_at, result,
                       (SELECT count(id) FROM raw_news WHERE NOT checked) AS pending,
                       (SELECT count(id) FROM news) AS published,
-                      (SELECT count(id) FROM news_comments) AS comments
+                      (SELECT COALESCE(sum(likes + dislikes), 0) FROM news) AS reactions
                FROM collection_job WHERE id = 1"""
         )
         stats = await cursor.fetchone()
         cursor = await db.execute(
-            """SELECT COALESCE(n.editor_title, r.header) AS header, r.source, r.source_name, r.published_at
+            """SELECT COALESCE(n.editor_title, r.header) AS header, r.source, r.source_name, r.published_at,
+                      n.likes, n.dislikes
                FROM news n JOIN raw_news r ON r.id = n.raw_news_id
                WHERE r.checked ORDER BY r.published_at DESC, n.id DESC LIMIT 10"""
         )
         recent_news = await cursor.fetchall()
-        cursor = await db.execute(
-            """SELECT c.body, c.created_at, COALESCE(n.editor_title, r.header) AS header, r.source
-               FROM news_comments c JOIN news n ON n.id = c.news_id
-               JOIN raw_news r ON r.id = n.raw_news_id ORDER BY c.id DESC LIMIT 10"""
-        )
-        recent_comments = await cursor.fetchall()
 
     return templates.TemplateResponse(
         request=request,
@@ -166,7 +161,6 @@ async def dashboard(request: Request, user: Annotated[PanelUser, Depends(current
             "source_count": len(SOURCES.keys() | HTML_SOURCES.keys() | TELEGRAM_INPUT_CHANNELS.keys()),
             "stats": stats,
             "recent_news": recent_news,
-            "recent_comments": recent_comments,
             "collection_notice": {"queued": "Сбор поставлен в очередь.", "running": "Сбор уже идёт."}.get(collection),
             "state_labels": {
                 "idle": "Ожидание", "queued": "В очереди", "running": "Идёт сбор",

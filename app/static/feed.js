@@ -121,12 +121,6 @@ for (const button of document.querySelectorAll("[data-copy]")) {
     });
 }
 
-const commentTime = new Intl.DateTimeFormat("ru-RU", {
-    dateStyle: "medium",
-    timeStyle: "short",
-    timeZone: "Europe/Moscow",
-});
-
 for (const form of document.querySelectorAll("[data-post-edit]")) {
     const title = form.elements.namedItem("title");
     const text = form.elements.namedItem("text");
@@ -162,96 +156,81 @@ for (const form of document.querySelectorAll("[data-post-edit]")) {
     });
 }
 
-for (const toggle of document.querySelectorAll("[data-comments-toggle]")) {
-    const panel = document.getElementById(toggle.getAttribute("aria-controls"));
-    const form = panel.querySelector("form");
-    const body = form.elements.body;
-    const send = form.querySelector("button");
-    const status = panel.querySelector("[data-comment-status]");
-    const list = panel.querySelector("[data-comment-list]");
-    const more = panel.querySelector("[data-comments-more]");
-    const displayed = new Set();
-    let loaded = false;
-    let loading = false;
-    let nextBefore = null;
+for (const group of document.querySelectorAll("[data-reactions]")) {
+    const buttons = group.querySelectorAll("[data-reaction]");
+    const status = group.nextElementSibling;
+    const key = group.dataset.reactions;
 
-    function showComment(comment, newest = false) {
-        if (displayed.has(comment.id)) return;
-        displayed.add(comment.id);
+    let selected = null;
+    let voteKey = null;
 
-        const item = document.createElement("li");
-        const date = document.createElement("time");
-        date.dateTime = comment.created_at;
-        date.textContent = `${commentTime.format(new Date(comment.created_at))} МСК`;
-        const text = document.createElement("p");
-        text.textContent = comment.body;
-        item.append(date, text);
-        if (newest) list.prepend(item);
-        else list.append(item);
-    }
-
-    async function loadComments(before = null) {
-        if (loading) return;
-        loading = true;
-        more.disabled = true;
-        status.textContent = "Загружаем комментарии…";
-        const url = new URL(panel.dataset.comments, window.location.href);
-        if (before) url.searchParams.set("before", before);
-        try {
-            const response = await fetch(url);
-            if (!response.ok) throw new Error();
-            const page = await response.json();
-            for (const comment of page.comments) showComment(comment);
-            nextBefore = page.next_before;
-            more.hidden = !nextBefore;
-            loaded = true;
-            status.textContent = displayed.size ? "" : "Комментариев пока нет.";
-        } catch {
-            status.textContent = "Не удалось загрузить комментарии.";
-        } finally {
-            loading = false;
-            more.disabled = false;
+    function markVote(reaction) {
+        selected = reaction;
+        for (const button of buttons) {
+            button.setAttribute("aria-pressed", String(button.dataset.reaction === reaction));
         }
     }
 
-    toggle.addEventListener("click", () => {
-        panel.hidden = !panel.hidden;
-        toggle.setAttribute("aria-expanded", String(!panel.hidden));
-        if (panel.hidden) return;
-        body.focus({ preventScroll: true });
-        if (!loaded) loadComments();
-    });
-
-    more.addEventListener("click", () => loadComments(nextBefore));
-
-    form.addEventListener("submit", async event => {
-        event.preventDefault();
-        if (send.disabled) return;
-        const message = body.value.trim();
-        if (!message) {
-            status.textContent = "Напишите комментарий.";
-            body.focus();
-            return;
-        }
-
-        send.disabled = true;
-        body.readOnly = true;
-        status.textContent = "Отправляем комментарий…";
+    function readVote() {
         try {
-            const response = await fetch(panel.dataset.comments, {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ body: message }),
-            });
-            if (!response.ok) throw new Error();
-            showComment(await response.json(), true);
-            form.reset();
-            status.textContent = "Комментарий добавлен.";
+            const saved = localStorage.getItem(key);
+            if (saved === "like" || saved === "dislike") {
+                markVote(saved);
+            } else if (saved) {
+                const vote = JSON.parse(saved);
+                voteKey = vote.vote_key;
+                markVote(vote.reaction);
+            }
         } catch {
-            status.textContent = "Не удалось отправить комментарий. Попробуйте ещё раз.";
-        } finally {
-            body.readOnly = false;
-            send.disabled = false;
+            // Без локального хранилища выбор сохраняется до перезагрузки.
         }
+    }
+
+    readVote();
+    window.addEventListener("storage", event => {
+        if (event.key === key) readVote();
     });
+
+    for (const button of buttons) {
+        button.addEventListener("animationend", event => {
+            if (event.target.classList.contains("reaction-icon")) {
+                button.classList.remove("reacting", "removing");
+            }
+        });
+        button.addEventListener("click", async () => {
+            const reaction = selected === button.dataset.reaction ? null : button.dataset.reaction;
+            const legacy = voteKey ? null : selected;
+            voteKey ??= Array.from(crypto.getRandomValues(new Uint8Array(16)),
+                byte => byte.toString(16).padStart(2, "0")).join("");
+            const vote = { vote_key: voteKey, reaction };
+            button.classList.remove("reacting", "removing");
+            button.classList.add(reaction ? "reacting" : "removing");
+            for (const item of buttons) item.disabled = true;
+            status.textContent = "";
+            try {
+                const response = await fetch(key, {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ ...vote, legacy_reaction: legacy }),
+                });
+                if (!response.ok) throw new Error();
+                const counts = await response.json();
+                for (const item of buttons) {
+                    item.querySelector("[data-count]").textContent = counts[item.dataset.reaction + "s"] || "";
+                }
+                markVote(reaction);
+            } catch {
+                if (legacy) voteKey = null;
+                status.textContent = "Не удалось сохранить голос. Попробуйте ещё раз.";
+                return;
+            } finally {
+                for (const item of buttons) item.disabled = false;
+            }
+            try {
+                localStorage.setItem(key, JSON.stringify(vote));
+            } catch {
+                // Голос уже учтён на сервере.
+            }
+        });
+    }
 }

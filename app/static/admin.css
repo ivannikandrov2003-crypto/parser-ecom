@@ -32,7 +32,6 @@
 .admin-items li:last-child { border-bottom: 0; padding-bottom: 0; }
 .admin-items a { color: var(--accent); font-weight: 650; }
 .admin-items time { display: block; margin-top: 0.35rem; font-size: 0.875rem; }
-.admin-comment { white-space: pre-wrap; }
 .editor-form { display: grid; gap: 0.35rem; margin-top: 0.9rem; }
 .editor-form label { margin-top: 0.35rem; font-weight: 650; }
 .editor-form input {

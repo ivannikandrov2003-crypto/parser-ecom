@@ -40,6 +40,7 @@ from .telegram_proxy_pool import PoolUnavailable, ProxyPool
 logger = logging.getLogger(__name__)
 TELEGRAM_LOCK = 51004
 POLL_SECONDS = 5
+PUBLISH_FROM = os.getenv("TELEGRAM_PUBLISH_FROM") or "-infinity"
 RETRY_SECONDS = 60
 
 
@@ -63,8 +64,9 @@ async def has_pending(db):
         UPDATE news n SET telegram_vpn_pending = true FROM raw_news r
         WHERE r.id = n.raw_news_id AND r.checked AND r.is_ecom AND NOT n.is_posted
           AND NOT n.telegram_vpn_pending AND n.telegram_next_attempt_at <= now()
-          AND r.published_at BETWEEN now() - interval '24 hours' AND now()
-        """
+          AND r.published_at BETWEEN greatest(now() - interval '24 hours', %s::timestamptz) AND now()
+        """,
+        (PUBLISH_FROM,),
     )
     cursor = await db.execute(
         """
@@ -81,14 +83,14 @@ READY_FILTER = """
     WHERE r.checked AND r.is_ecom AND NOT n.is_posted
       AND n.telegram_next_attempt_at <= now()
       AND n.telegram_vpn_pending = %s
-      AND (n.telegram_vpn_pending OR r.published_at BETWEEN now() - interval '24 hours' AND now())
+      AND (n.telegram_vpn_pending OR r.published_at BETWEEN greatest(now() - interval '24 hours', %s::timestamptz) AND now())
 """
 
 
 async def publish_auto(db, pool, channel, stop):
     cursor = await db.execute(
         f"SELECT 1 FROM news n JOIN raw_news r ON r.id = n.raw_news_id {READY_FILTER} LIMIT 1",
-        (False,),
+        (False, PUBLISH_FROM),
     )
     if await cursor.fetchone() is None:
         await pool.end_batch()
@@ -112,7 +114,7 @@ async def claim(db, via_vpn=False):
         UPDATE news n SET telegram_next_attempt_at = NULL
         FROM candidate c WHERE n.id = c.id RETURNING c.*
         """,
-        (via_vpn,),
+        (via_vpn, PUBLISH_FROM),
     )
     return await cursor.fetchone()
 

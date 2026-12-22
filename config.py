@@ -10,7 +10,7 @@ ES_URL = os.getenv("ES_URL", "http://127.0.0.1:9200")
 NEWS_RETENTION_DAYS = 30
 
 # ---------- ПАЙПЛАЙН ----------
-REFRESH_INTERVAL_MINUTES = int(os.getenv("REFRESH_INTERVAL_MINUTES", "30"))
+REFRESH_INTERVAL_MINUTES = int(os.getenv("REFRESH_INTERVAL_MINUTES", "2"))
 LOG_LEVEL = os.getenv("LOG_LEVEL", "INFO").upper()
 ADMIN_USERNAME = os.getenv("ADMIN_USERNAME", "").strip() or "admin"
 ADMIN_PASSWORD = os.getenv("ADMIN_PASSWORD", "")

@@ -82,7 +82,7 @@ services:
       <<: *db-environment
       PGUSER: news_parser
       PGPASSWORD: ${NEWS_PARSER_PASSWORD:-local-parser}
-      REFRESH_INTERVAL_MINUTES: ${REFRESH_INTERVAL_MINUTES:-30}
+      REFRESH_INTERVAL_MINUTES: ${REFRESH_INTERVAL_MINUTES:-2}
       TDLIB_API_ID: ${TDLIB_API_ID:-}
       TDLIB_API_HASH: ${TDLIB_API_HASH:-}
       TDLIB_SESSION_DIR: /var/lib/parser-ecom/tdlib
@@ -125,6 +125,7 @@ services:
       PGUSER: news_ai
       PGPASSWORD: ${NEWS_AI_PASSWORD:-local-ai}
       TELEGRAM_CHANNEL_ID: ${TELEGRAM_CHANNEL_ID:-}
+      TELEGRAM_PUBLISH_FROM: ${TELEGRAM_PUBLISH_FROM:-}
       TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
       API_ID: ${API_ID:-}
       API_HASH: ${API_HASH:-}

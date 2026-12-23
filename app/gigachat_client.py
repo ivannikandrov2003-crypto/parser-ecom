@@ -12,6 +12,8 @@ import requests
 from pydantic import BaseModel, ConfigDict, ValidationError, model_validator
 from tenacity import before_sleep_log, retry, retry_if_exception_type, stop_after_attempt, wait_exponential
 
+from .news_quality import usable_summary
+
 from config import (
     ECOM_TOPIC_KEYWORDS,
     GIGACHAT_CA_BUNDLE,
@@ -115,6 +117,13 @@ class GigaChatClient:
         self._session.close()
 
     def classify(self, title: str, text: str, *, is_feed_excerpt: bool = False) -> Classification:
+        for retry_summary in (False, True):
+            result = self._classify(title, text, is_feed_excerpt, retry_summary)
+            if not result.is_ecom or usable_summary(result.text, result.keywords):
+                return result
+        raise GigaChatResponseError("Вместо новости GigaChat дважды вернул неполную выжимку")
+
+    def _classify(self, title, text, is_feed_excerpt, retry_summary):
         article = text[:ARTICLE_INPUT_CHARS]
         hints = _topic_hints(title, article)
         if is_feed_excerpt:
@@ -126,6 +135,8 @@ class GigaChatClient:
             message = f"Заголовок: {title}\n\nТекст: {article}"
         if hints:
             message = f"Найденные признаки тематики: {hints}\n\n{message}"
+        if retry_summary:
+            message += "\nПредыдущая выжимка неполная. Напиши полное предложение о событии с действием и объектом."
         # Lite получает запрос со схемой результата, без параметров reasoning.
         response = self._authorized_post(
             "chat/completions",
@@ -157,7 +168,7 @@ class GigaChatClient:
                             'Для нерелевантной новости верни {"is_ecom":false,"text":null,"keywords":[]}. '
                             "Для e-commerce напиши "
                             "короткую новость для Telegram на русском. Сразу начни с события: кто и что "
-                            "сделал или собирается сделать. Обычно достаточно 1–3 предложений и 80–300 "
+                            "сделал или собирается сделать. Одно название компании или сервиса недопустимо. Обычно достаточно 1–3 предложений и 80–300 "
                             "знаков. Если в источнике мало фактов, одного короткого предложения достаточно. "
                             "Оставь важные цифры, сроки и условия. Для выручки и темпов роста укажи период "
                             "из источника. В рыночном обзоре дай актуальную динамику и связь с e-commerce. "

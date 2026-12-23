@@ -46,7 +46,7 @@ class DeliveryTests(unittest.IsolatedAsyncioTestCase):
         self.client.get_input_entity = AsyncMock(return_value="peer")
         self.client.send_message = AsyncMock(return_value=SimpleNamespace(id=42))
         self.db = AsyncMock()
-        self.enterContext(patch.object(worker, "claim", return_value={"id": 7}))
+        self.enterContext(patch.object(worker, "claim", return_value={"id": 7, "text": "Открылась новая площадка", "keywords": []}))
         self.enterContext(patch.object(worker, "format_post", return_value="<b>Новость</b>"))
 
     async def test_confirmation(self):

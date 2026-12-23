@@ -50,3 +50,35 @@ class DuplicateTest(unittest.IsolatedAsyncioTestCase):
             await index_document(self.db, self.elastic, dict(news_id=9, operation="index"), fresh=False)
             mark.assert_awaited_once_with(self.db, 58, (4, 1.0), news_id=9)
         self.elastic.index.assert_not_awaited()
+
+    async def test_same_event_in_both_orders(self):
+        max_text = ("Брендам потребуется почти вдвое больше публикаций для набора миллиона "
+                    "просмотров в MAX по сравнению с Telegram")
+        pairs = [
+            (article("Тестирование покупок в чате",
+                     "Сбер запустил тестирование ИИ-агентов для заказа товаров в интернете и оплаты через SberPay."),
+             article("Оплата онлайн",
+                     "Сбербанк запустил оплату покупок через SberPay с помощью ИИ-агентов, "
+                     "позволяющих совершать покупки прямо в чате, без перехода на сайт.")),
+            (article("Как сравнили охваты двух платформ", max_text + ", выяснили аналитики E-Promo."),
+             article("Сколько постов нужно для миллиона просмотров", max_text + ".")),
+            (article("Сбер внедрил оплату через SberPay",
+                     "«Сбер» запустил оплату покупок через SberPay с помощью ИИ-агентов, "
+                     "которые находят товары и оформляют заказы в интернет-магазинах."),
+             article("Сбербанк научил ИИ-агентов покупать товары",
+                     "Сбербанк запустил сервис покупки товаров через ИИ-агентов, способных самостоятельно "
+                     "оплачивать заказы. Пользователь контролирует процесс и устанавливает лимиты. "
+                     "Первый онлайн-покупатель через ИИ-агента — Яндекс.")),
+        ]
+        for a, b in pairs:
+            for prev, current in [(a, b), (b, a)]:
+                self.cursor.fetchall.return_value = [dict(prev, id=7)]
+                self.assertEqual(await find_duplicate(self.db, self.elastic, current), (7, 1.0))
+        self.elastic.search.assert_not_awaited()
+
+    async def test_unrelated_launches(self):
+        text = "Сбер запустил оплату покупок с помощью ИИ-агентов"
+        self.cursor.fetchall.return_value = [dict(id=1, header="Новая услуга", ai_summary=text)]
+        for other in (text.replace("Сбер", "Яндекс"), text.replace("оплату", "поиск"),
+                      text.replace("запустил", "не запустил"), text + " в 2027 году"):
+            self.assertIsNone(await find_duplicate(self.db, self.elastic, article("Другая услуга", other)))

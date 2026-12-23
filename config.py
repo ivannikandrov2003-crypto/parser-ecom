@@ -26,7 +26,8 @@ SMTP_PORT = int(os.getenv("SMTP_PORT", "587"))
 TELEGRAM_BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
 TELEGRAM_PROXY = os.getenv("PROXY_URL", "").strip() or os.getenv("TELEGRAM_PROXY", "").strip() or None
 TELEGRAM_CHANNEL_ID = os.getenv("TELEGRAM_CHANNEL_ID", "").strip()
-TELEGRAM_CONFIGURED = bool(TELEGRAM_CHANNEL_ID and (
+TELEGRAM_PUBLISH_ENABLED = os.getenv("TELEGRAM_PUBLISH_ENABLED", "true").strip().lower() == "true"
+TELEGRAM_CONFIGURED = TELEGRAM_PUBLISH_ENABLED and bool(TELEGRAM_CHANNEL_ID and (
     TELEGRAM_BOT_TOKEN or os.getenv("TELEGRAM_TOKEN_CONFIGURED") == "true"
 ))
 TELEGRAM_CHANNEL_NAME = os.getenv("TELEGRAM_CHANNEL_NAME", "").strip() or "Новости e-commerce"

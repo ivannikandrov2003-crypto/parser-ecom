@@ -157,7 +157,7 @@ class ConfigurationTests(unittest.TestCase):
 
 class DeliveryTests(unittest.IsolatedAsyncioTestCase):
     @patch.object(worker, "format_post", return_value="test")
-    @patch.object(worker, "claim", return_value={"id": 9})
+    @patch.object(worker, "claim", return_value={"id": 9, "text": "Открылась новая площадка", "keywords": []})
     async def test_retry_only_before_request_started(self, claim, format_post):
         from unittest.mock import Mock
 

@@ -65,3 +65,16 @@ class ClassificationTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(params[1:], (1, True, article["id"], article["claim_token"]))
         self.assertIn("json_invalid", logs.output[0])
         self.assertIn("требует проверки", logs.output[1])
+
+    def test_incomplete_summary_retried_once(self):
+        def answer(text):
+            return {"choices": [{"finish_reason": "stop", "message": {"content":
+                    '{"is_ecom":true,"text":"' + text + '","keywords":["Яндекс Такси"]}'}}]}
+        valid = "Яндекс Такси запустил доставку заказов."
+        with patch.object(self.client, "_authorized_post", side_effect=[answer("Яндекс Такси."), answer(valid)]) as post:
+            self.assertEqual(self.client.classify("Заголовок", "Статья").text, valid)
+            self.assertEqual(post.call_count, 2)
+        with patch.object(self.client, "_authorized_post", return_value=answer("Сбер2В")) as post:
+            with self.assertRaises(GigaChatResponseError):
+                self.client.classify("Заголовок", "Статья")
+            self.assertEqual(post.call_count, 2)

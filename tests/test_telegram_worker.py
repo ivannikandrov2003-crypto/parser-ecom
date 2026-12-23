@@ -6,6 +6,7 @@ from app import telegram_worker as worker
 
 
 @patch.dict("os.environ", TELEGRAM_VPN_MODE="off")
+@patch.object(worker, "TELEGRAM_PUBLISH_ENABLED", True)
 class TelegramProxyTests(unittest.TestCase):
     @patch.object(worker, "TELEGRAM_BOT_TOKEN", "123:test")
     @patch.object(worker, "TELEGRAM_CHANNEL_ID", "@test")
@@ -43,7 +44,7 @@ class TelegramPublishTests(unittest.IsolatedAsyncioTestCase):
         session = worker.AiohttpSession(proxy=f"http://127.0.0.1:{port}", timeout=3)
         db = AsyncMock()
         async with server, worker.Bot("123:test", session=session) as bot:
-            with patch.object(worker, "claim", return_value={"id": 7}), \
+            with patch.object(worker, "claim", return_value={"id": 7, "text": "Открылась новая площадка", "keywords": []}), \
                     patch.object(worker, "format_post", return_value="test"), \
                     self.assertLogs(worker.logger, level="WARNING"):
                 delay = await worker.publish_next(db, bot, "@test")
@@ -107,7 +108,7 @@ class ProxyProgressTests(unittest.IsolatedAsyncioTestCase):
         session.started = True  # Previous successful getMe.
         db = AsyncMock()
         async with server, worker.Bot("123:test", session=session) as bot:
-            with patch.object(worker, "claim", return_value={"id": 36}), \
+            with patch.object(worker, "claim", return_value={"id": 36, "text": "Открылась новая площадка", "keywords": []}), \
                     patch.object(worker, "format_post", return_value="test"), \
                     self.assertLogs(worker.logger, level="WARNING") as logs:
                 await worker.publish_next(db, bot, "@test")
@@ -131,7 +132,7 @@ class ProxyProgressTests(unittest.IsolatedAsyncioTestCase):
         session.needs_check = False
         db = AsyncMock()
         async with server, worker.Bot("123:test", session=session) as bot:
-            with patch.object(worker, "claim", return_value={"id": 37}) as claim, \
+            with patch.object(worker, "claim", return_value={"id": 37, "text": "Открылась новая площадка", "keywords": []}) as claim, \
                     patch.object(worker, "format_post", return_value="test"), \
                     self.assertLogs(worker.logger, level="WARNING") as logs:
                 await worker.publish_next(db, bot, "@test")
@@ -142,3 +143,19 @@ class ProxyProgressTests(unittest.IsolatedAsyncioTestCase):
         db.execute.assert_not_awaited()
         self.assertIn("TelegramNetworkError ->", logs.output[0])
         self.assertNotIn("123:test", logs.output[0])
+
+
+class PublicationGuardTests(unittest.IsolatedAsyncioTestCase):
+    async def test_incomplete_post_stays_for_review(self):
+        bot = AsyncMock()
+        for text in ("Яндекс Такси", "Сбер2В.", "«Почта России»", "Банк Санкт-Петербург"):
+            row = {"id": 8, "text": text, "keywords": ["Банк Санкт-Петербург"]}
+            with patch.object(worker, "claim", return_value=row), self.assertLogs(worker.logger, "WARNING"):
+                self.assertEqual(await worker.publish_next(AsyncMock(), bot, "@test"), 0)
+        bot.send_message.assert_not_awaited()
+
+    @patch.object(worker, "TELEGRAM_PUBLISH_ENABLED", False)
+    def test_disabled_publisher(self):
+        with patch.object(worker, "run") as run:
+            worker.main()
+            run.assert_not_called()

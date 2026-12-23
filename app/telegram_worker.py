@@ -28,11 +28,12 @@ from psycopg import Error, OperationalError
 
 from config import (
     LOG_LEVEL, TELEGRAM_BOT_TOKEN, TELEGRAM_CHANNEL_ID, TELEGRAM_CHANNEL_NAME,
-    TELEGRAM_CHANNEL_URL, TELEGRAM_PROXY,
+    TELEGRAM_CHANNEL_URL, TELEGRAM_PROXY, TELEGRAM_PUBLISH_ENABLED,
 )
 
 from .database import connect_async, try_lock_async
 from .footnotes import attach_footnotes
+from .news_quality import usable_summary
 from .mtproxy import MTProxyBot, RetryDelivery, parse_mtproxy
 from .telegram_http import ProxySession, error_chain
 from .telegram_proxy_pool import PoolUnavailable, ProxyPool
@@ -106,7 +107,7 @@ async def claim(db, via_vpn=False):
     cursor = await db.execute(
         f"""
         WITH candidate AS (
-            SELECT n.id, n.text, r.source, r.source_name, r.source_footnotes
+            SELECT n.id, n.text, r.keywords, r.source, r.source_name, r.source_footnotes
             FROM news n JOIN raw_news r ON r.id = n.raw_news_id
             {READY_FILTER}
             ORDER BY n.id LIMIT 1 FOR UPDATE OF n SKIP LOCKED
@@ -145,6 +146,9 @@ async def publish_next(db, bot, channel, vpn=None):
         return POLL_SECONDS
 
     news_id = row["id"]
+    if not usable_summary(row["text"], row["keywords"] or ()):
+        logger.warning("Неполный текст news_id=%s. Запись оставлена на проверку.", news_id)
+        return 0
     try:
         message = await bot.send_message(
             chat_id=channel,
@@ -286,6 +290,9 @@ def create_bot(token):
 
 def main():
     logging.basicConfig(level=LOG_LEVEL)
+    if not TELEGRAM_PUBLISH_ENABLED:
+        logger.info("Публикация в Telegram отключена для этого окружения.")
+        return
     if not TELEGRAM_BOT_TOKEN and not TELEGRAM_CHANNEL_ID:
         logger.info("Для публикации задайте TELEGRAM_BOT_TOKEN и TELEGRAM_CHANNEL_ID.")
         return

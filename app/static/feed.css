@@ -443,6 +443,17 @@ a { color: inherit; }
     border-radius: 1rem;
     box-shadow: 0 2px 4px #17172a04;
 }
+.reader .news-card {
+    border-radius: 1.5rem;
+    border-color: transparent;
+    box-shadow: 0 2px 5px #17172a08, 0 6px 20px #17172a0a;
+}
+@supports (corner-shape: superellipse(1.4)) {
+    .reader .news-card {
+        border-radius: 2rem;
+        corner-shape: superellipse(1.4);
+    }
+}
 .reader .news-card__meta { align-items: center; gap: .45rem; color: var(--muted); font-size: .84rem; }
 .reader .news-card__meta svg { width: 1rem; height: 1rem; }
 .reader .news-card__title { font-size: 1.45rem; letter-spacing: -.025em; line-height: 1.25; margin-top: .9rem; }

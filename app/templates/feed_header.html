@@ -16,8 +16,17 @@
             <button type="button" class="icon-button" data-theme aria-label="Тёмная тема" aria-pressed="false" hidden>
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 13A9 9 0 0 1 11 3a9 9 0 1 0 10 10Z"/></svg>
             </button>
+            <button type="button" class="icon-button" data-search aria-label="Поиск новостей"
+                    aria-controls="feed-search" aria-expanded="{{ 'true' if search else 'false' }}" hidden>
+                <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>
+            </button>
         </div>
     </div>
+    <form class="layout feed-search" id="feed-search" role="search" action="{{ feed_url }}"{% if not search %} hidden{% endif %}>
+        <input type="search" name="q" maxlength="200" aria-label="Поиск по тексту или источнику"
+               placeholder="Текст или источник" value="{{ search }}">
+        <button type="submit" class="button">Найти</button>
+    </form>
     {% if not single_post %}
     <nav class="topics" aria-label="Рубрики" hidden>
         <div class="layout topic-list">

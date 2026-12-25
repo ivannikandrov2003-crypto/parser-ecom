@@ -75,12 +75,14 @@ async def news_feed(
     request: Request,
     before_time: FeedBeforeTime = None,
     before_url: FeedBeforeUrl = None,
+    q: Annotated[str, Query(max_length=200)] = "",
 ) -> HTMLResponse:
-    return await render_feed(request, before_time, before_url)
+    return await render_feed(request, before_time, before_url, search=q.strip())
 
 
 async def render_feed(
-    request: Request, before_time: int | None, before_url: str | None, *, editable: bool = False, news_id: int | None = None,
+    request: Request, before_time: int | None, before_url: str | None, *,
+    editable: bool = False, news_id: int | None = None, search: str = "",
 ) -> HTMLResponse:
     if (before_time is None) != (before_url is None):
         raise HTTPException(422, "Для перехода нужны дата и URL последней статьи")
@@ -95,21 +97,24 @@ async def render_feed(
     status_code = 200
     try:
         async with await connect_async() as db:
+            sql = NEWS_SELECT
+            params = []
             if news_id is not None:
-                cursor = await db.execute(NEWS_SELECT + " AND n.id = %s", (news_id,))
-            elif position is None:
-                cursor = await db.execute(
-                    NEWS_SELECT + " ORDER BY r.published_at DESC, r.source ASC LIMIT %s",
-                    (PAGE_SIZE + 1,),
-                )
-            else:
-                cursor = await db.execute(
-                    NEWS_SELECT + """
-                    AND (r.published_at < %s OR (r.published_at = %s AND r.source > %s))
-                    ORDER BY r.published_at DESC, r.source ASC LIMIT %s
-                    """,
-                    (position, position, before_url, PAGE_SIZE + 1),
-                )
+                sql += " AND n.id = %s"
+                params.append(news_id)
+            if search:
+                # Interactive search must also fold Cyrillic in databases using the C locale.
+                sql += """
+                    AND (strpos(lower(n.text COLLATE "und-x-icu"), %s) > 0
+                         OR strpos(lower(r.source_name COLLATE "und-x-icu"), %s) > 0)
+                """
+                params.extend([search.lower(), search.lower()])
+            if position is not None and news_id is None:
+                sql += " AND (r.published_at < %s OR (r.published_at = %s AND r.source > %s))"
+                params.extend([position, position, before_url])
+            sql += " ORDER BY r.published_at DESC, r.source ASC LIMIT %s"
+            params.append(PAGE_SIZE + 1)
+            cursor = await db.execute(sql, params)
             rows = await cursor.fetchall()
     except Error:
         logger.exception("Не удалось загрузить ленту из PostgreSQL")
@@ -128,10 +133,13 @@ async def render_feed(
             edit_version=str(row["edit_version"]) if editable else None,
         ))
     feed_url = request.url_for("admin:editorial_feed" if editable else "news_feed").path
+    filters = {"q": search} if search else {}
+    results_url = f"{feed_url}?{urlencode(filters)}" if filters else feed_url
     next_url = None
     if len(rows) > PAGE_SIZE:
         last = rows[PAGE_SIZE - 1]
         query = urlencode({
+            **filters,
             "before_time": round(last["published_at"].timestamp() * 1000),
             "before_url": last["source"],
         })
@@ -142,7 +150,8 @@ async def render_feed(
         name="index.html",
         context={
             "cards": cards,
-            "first_page_url": feed_url if position is not None else None,
+            "search": search,
+            "first_page_url": results_url if position is not None else None,
             "next_page_url": next_url,
             "feed_url": feed_url,
             "error_message": error_message,

@@ -191,6 +191,25 @@ if (themeButton) {
     });
 }
 
+const searchButton = document.querySelector("[data-search]");
+if (searchButton) {
+    const form = document.querySelector("#feed-search");
+    searchButton.hidden = false;
+    function toggleSearch(open) {
+        form.hidden = !open;
+        searchButton.setAttribute("aria-expanded", String(open));
+        if (open) form.elements.q.focus();
+        else searchButton.focus();
+    }
+    searchButton.addEventListener("click", () => toggleSearch(form.hidden));
+    form.addEventListener("keydown", event => {
+        if (event.key === "Escape") {
+            event.preventDefault();
+            toggleSearch(false);
+        }
+    });
+}
+
 const topics = document.querySelector(".topics");
 if (topics) {
     const buttons = topics.querySelectorAll("[data-topic]");

@@ -34,10 +34,15 @@
         <section class="primary-feed" aria-label="Основная лента">
         {% if not single_post %}
         <div class="feed-bar">
+            {% if search %}
+            <h2>Поиск «{{ search }}»</h2>
+            <a class="reset-search" href="{{ feed_url }}">Сбросить</a>
+            {% else %}
             <h2>Лента новостей</h2>
             <a href="{{ feed_url }}" class="refresh-feed">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 5v6h-6M4 19v-6h6M5 8a8 8 0 0 1 15 3M4 13a8 8 0 0 0 15 3"/></svg>Обновить
             </a>
+            {% endif %}
         </div>
         {% endif %}
     {% endif %}
@@ -53,19 +58,21 @@
         {% elif cards %}
         <div class="news-grid{% if single_post %} single-post{% endif %}">
             {% for card in cards %}
-            <article class="news-card"{% if not editable %} data-events="{{ url_for('record_event', news_id=card.id).path }}"{% endif %} id="news-{{ card.id }}" aria-label="{{ card.title }}">
+            <article class="news-card"{% if not editable %} data-events="{{ url_for('record_event', news_id=card.id).path }}"{% endif %} id="news-{{ card.id }}" {% if editable %}aria-label="{{ card.title }}"{% endif %}>
                 <div class="news-card__meta">
                     {% if not editable %}<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>{% endif %}
                     <time datetime="{{ card.published_at.isoformat() }}">{{ card.display_date }}</time>
                     {% if card.is_feed_excerpt %}<span>По анонсу RSS</span>{% endif %}
                 </div>
-                <h2 class="news-card__title">{{ card.title }}</h2>
+                {% if editable %}<h2 class="news-card__title">{{ card.title }}</h2>{% endif %}
                 <div class="news-card__post">
                     <p class="news-card__summary">{% for line in card.summary.rstrip('.').splitlines() %}{{ line }}{% if not loop.last %}<br>{% endif %}{% endfor %}, — <a class="news-card__link" href="{{ card.url }}" target="_blank" rel="noopener noreferrer">{{ card.source }}</a>.</p>
                     {% if card.footnotes %}
                     <p class="news-card__footnotes" aria-label="Примечания из оригинальной публикации">{% for footnote in card.footnotes %}{{ footnote.marker }} {{ footnote.text }}{% if not loop.last %}<br>{% endif %}{% endfor %}</p>
                     {% endif %}
-                    <p class="news-card__signature">⚡️ {% if channel_url %}<a href="{{ channel_url }}" target="_blank" rel="noopener noreferrer">{{ channel_name }}</a>{% else %}{{ channel_name }}{% endif %}</p>
+                    {% if editable %}
+                        <p class="news-card__signature">⚡️ {% if channel_url %}<a href="{{ channel_url }}" target="_blank" rel="noopener noreferrer">{{ channel_name }}</a>{% else %}{{ channel_name }}{% endif %}</p>
+                    {% endif %}
                 </div>
                 <div class="news-card__actions">
                     <button class="button button--secondary button--copy" type="button" data-copy>{% if not editable %}<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M15 5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2"/></svg>{% endif %}<span>Скопировать</span></button>
@@ -105,6 +112,9 @@
         <section class="empty" aria-labelledby="feed-empty">
             {% if single_post %}
             <h2 id="feed-empty">Новость не найдена</h2>
+            {% elif search and not first_page_url %}
+            <h2 id="feed-empty">Ничего не найдено</h2>
+            <p>Попробуйте другое слово или название источника.</p>
             {% elif first_page_url %}
             <h2 id="feed-empty">Более ранних публикаций нет</h2>
             {% else %}

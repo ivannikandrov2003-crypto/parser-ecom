@@ -17,7 +17,7 @@ from config import ADMIN_PASSWORD, TELEGRAM_CHANNEL_NAME, TELEGRAM_CHANNEL_URL, 
 
 from .database import connect_async
 from .footnotes import Footnote, attach_footnotes
-from .models import NEWS_TEXT_MAX_LENGTH, NEWS_TITLE_MAX_LENGTH, NewsCard
+from .models import MOSCOW, NEWS_TEXT_MAX_LENGTH, NEWS_TITLE_MAX_LENGTH, NewsCard
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -122,8 +122,21 @@ async def render_feed(
         error_message = "Не удалось загрузить ленту. Попробуйте открыть её снова."
         status_code = 503
 
+    # Запрашиваем одну лишнюю строку, чтобы отличить продолжение дня от перехода к предыдущему.
+    daily = not editable and news_id is None and not search
+    page_size = min(PAGE_SIZE, len(rows))
+    feed_day = next_day = None
+    if daily and rows:
+        feed_day = rows[0]["published_at"].astimezone(MOSCOW).date()
+        for index, row in enumerate(rows[1:], start=1):
+            day = row["published_at"].astimezone(MOSCOW).date()
+            if day != feed_day:
+                page_size = index
+                next_day = day
+                break
+
     cards = []
-    for row in rows[:PAGE_SIZE]:
+    for row in rows[:page_size]:
         rendered = render_news(row)
         cards.append(NewsCard(
             id=row["id"], likes=row["likes"], dislikes=row["dislikes"],
@@ -136,8 +149,8 @@ async def render_feed(
     filters = {"q": search} if search else {}
     results_url = f"{feed_url}?{urlencode(filters)}" if filters else feed_url
     next_url = None
-    if len(rows) > PAGE_SIZE:
-        last = rows[PAGE_SIZE - 1]
+    if len(rows) > page_size:
+        last = rows[page_size - 1]
         query = urlencode({
             **filters,
             "before_time": round(last["published_at"].timestamp() * 1000),
@@ -150,6 +163,8 @@ async def render_feed(
         name="index.html",
         context={
             "cards": cards,
+            "feed_day": feed_day,
+            "next_day": next_day,
             "search": search,
             "first_page_url": results_url if position is not None else None,
             "next_page_url": next_url,

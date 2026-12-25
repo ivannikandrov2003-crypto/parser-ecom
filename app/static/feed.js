@@ -1,6 +1,6 @@
 const copyStatus = document.querySelector("#copy-status");
 const copyDialog = document.querySelector("#copy-dialog");
-const copyText = copyDialog.querySelector("textarea");
+
 
 for (const button of document.querySelectorAll("[data-copy]")) {
     let resetLabel;
@@ -21,6 +21,7 @@ for (const button of document.querySelectorAll("[data-copy]")) {
             try {
                 await navigator.clipboard.writeText(message);
             } catch {
+                const copyText = copyDialog.querySelector("textarea");
                 copyText.value = message;
                 copyDialog.showModal();
                 copyText.focus();
@@ -80,7 +81,7 @@ for (const form of document.querySelectorAll("[data-post-edit]")) {
     });
 }
 
-for (const group of document.querySelectorAll("[data-reactions]")) {
+function initReactions(group) {
     const buttons = group.querySelectorAll("[data-reaction]");
     const status = group.nextElementSibling;
     const key = group.dataset.reactions;
@@ -164,7 +165,7 @@ function recordEvent(card, event) {
     fetch(card.dataset.events + "?event=" + event, { method: "POST", keepalive: true }).catch(() => {});
 }
 
-for (const card of document.querySelectorAll("[data-events]")) {
+function initSource(card) {
     const source = card.querySelector(".news-card__link");
     source.addEventListener("click", () => recordEvent(card, "source"));
     source.addEventListener("auxclick", event => {
@@ -271,4 +272,82 @@ if (topics) {
         changeTopic("");
         buttons[0].focus();
     });
+}
+
+function initCards(root) {
+    root.querySelectorAll("[data-reactions]").forEach(initReactions);
+    root.querySelectorAll("[data-events]").forEach(initSource);
+}
+initCards(document);
+
+const navigation = document.querySelector(".day-navigation");
+if (navigation) {
+    const status = navigation.querySelector("[role=status]");
+    const observer = "IntersectionObserver" in window ? new IntersectionObserver(entries => {
+        for (const entry of entries) {
+            if (entry.isIntersecting && entry.target.isConnected) loadNews(entry.target);
+        }
+    }, { rootMargin: "0px 0px 400px" }) : null;
+
+    function watchNext() {
+        const link = navigation.querySelector("[data-auto]");
+        if (link) observer?.observe(link);
+    }
+
+    async function loadNews(link) {
+        if (link.hasAttribute("aria-busy")) return;
+        observer?.disconnect();
+        link.setAttribute("aria-busy", "true");
+        status.textContent = "Загружаем новости…";
+        try {
+            const response = await fetch(link.href);
+            if (!response.ok) throw new Error();
+            const page = new DOMParser().parseFromString(await response.text(), "text/html");
+            const heading = page.querySelector(".day-heading");
+            const grid = page.querySelector(".primary-feed .news-grid");
+            const next = page.querySelector(".day-navigation a");
+            if (!heading || !grid) {
+                if (!page.querySelector("#feed-empty")) throw new Error();
+                link.remove();
+                status.textContent = "Более ранних публикаций нет.";
+                return;
+            }
+
+            const current = navigation.previousElementSibling;
+            const sameDay = current.previousElementSibling.dataset.day === heading.dataset.day;
+            // После удаления новостей следующая страница может начинаться уже с другого дня.
+            if (!sameDay && link.hasAttribute("data-auto")) {
+                link.removeAttribute("data-auto");
+                link.textContent = heading.textContent;
+                status.textContent = "";
+                return;
+            }
+            initCards(grid);
+            const first = grid.firstElementChild;
+            if (sameDay) current.append(...grid.children);
+            else navigation.before(heading, grid);
+            if (document.activeElement === link) {
+                const target = sameDay ? first : heading;
+                target.tabIndex = -1;
+                target.focus({preventScroll: true});
+            }
+            if (!sameDay) heading.scrollIntoView({block: "start"});
+            if (next) link.replaceWith(next);
+            else link.remove();
+            status.textContent = "";
+            watchNext();
+        } catch {
+            status.textContent = "Не удалось загрузить новости. Нажмите кнопку ещё раз.";
+        } finally {
+            link.removeAttribute("aria-busy");
+        }
+    }
+
+    navigation.addEventListener("click", event => {
+        const link = event.target.closest("a");
+        if (!link || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+        event.preventDefault();
+        loadNews(link);
+    });
+    watchNext();
 }

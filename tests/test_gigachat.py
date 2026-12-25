@@ -3,7 +3,7 @@ from unittest.mock import AsyncMock, Mock, patch
 from uuid import uuid4
 
 from app.ai_worker import classify_next
-from app.gigachat_client import GigaChatClient, GigaChatResponseError
+from app.gigachat_client import Classification, GigaChatClient, GigaChatResponseError
 
 
 class ClassificationTest(unittest.IsolatedAsyncioTestCase):
@@ -78,3 +78,17 @@ class ClassificationTest(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(GigaChatResponseError):
                 self.client.classify("Заголовок", "Статья")
             self.assertEqual(post.call_count, 2)
+
+    def test_telegram_retries_format_errors(self):
+        valid = "Покупатели оценили кассы самообслуживания и умные весы."
+
+        def result(text):
+            return Classification(is_ecom=True, text=text, keywords=["Перекрёсток"])
+
+        for draft, reason in [("🚀 " + valid, "эмодзи: 0"), ("Опрос покупателей\n\n" + valid, "заголовок"),
+                              (valid * 10, "399"), ("– " + valid, "списков")]:
+            with self.subTest(reason=reason), patch.object(
+                self.client, "_classify", side_effect=[result(draft), result(valid)]
+            ) as call:
+                self.assertEqual(self.client.classify("Опрос", valid).text, valid)
+                self.assertIn(reason, call.call_args.args[-1])

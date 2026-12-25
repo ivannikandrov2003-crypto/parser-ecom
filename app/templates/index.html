@@ -56,6 +56,9 @@
             <a class="button button--secondary" href="">Повторить загрузку</a>
         </section>
         {% elif cards %}
+        {% if feed_day %}
+        <h3 class="day-heading" data-day="{{ feed_day.isoformat() }}" tabindex="-1">Новости {{ feed_day.strftime('%d.%m.%Y') }}</h3>
+        {% endif %}
         <div class="news-grid{% if single_post %} single-post{% endif %}">
             {% for card in cards %}
             <article class="news-card"{% if not editable %} data-events="{{ url_for('record_event', news_id=card.id).path }}"{% endif %} id="news-{{ card.id }}" {% if editable %}aria-label="{{ card.title }}"{% endif %}>
@@ -75,7 +78,9 @@
                     {% endif %}
                 </div>
                 <div class="news-card__actions">
-                    <button class="button button--secondary button--copy" type="button" data-copy>{% if not editable %}<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M15 5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2"/></svg>{% endif %}<span>Скопировать</span></button>
+                    {% if editable %}
+                    <button class="button button--secondary button--copy" type="button" data-copy><span>Скопировать</span></button>
+                    {% endif %}
                     <div class="reactions" role="group" aria-label="Оценка новости"
                          data-reactions="{{ url_for('react_to_news', news_id=card.id).path }}">
                         {% for value, icon, label, count in [('like', '👍', 'Лайк', card.likes), ('dislike', '👎', 'Дизлайк', card.dislikes)] %}
@@ -124,7 +129,15 @@
         </section>
         {% endif %}
 
-        {% if first_page_url or next_page_url %}
+        {% if feed_day %}
+        <nav class="day-navigation" aria-label="Продолжение ленты">
+            {% if next_page_url %}
+            <a class="button button--secondary" href="{{ next_page_url }}" rel="next"
+               {% if not next_day %}data-auto{% endif %}>{% if next_day %}Новости {{ next_day.strftime('%d.%m.%Y') }}{% else %}Загрузить ещё{% endif %}</a>
+            {% endif %}
+            <span role="status"></span>
+        </nav>
+        {% elif first_page_url or next_page_url %}
         <nav class="pagination" aria-label="Страницы ленты">
             {% if first_page_url %}
             <a class="button button--secondary" href="{{ first_page_url }}">К началу ленты</a>
@@ -146,6 +159,7 @@
     </footer>
     {% endif %}
 
+    {% if editable %}
     <p class="visually-hidden" id="copy-status" role="status"></p>
     <dialog class="copy-dialog" id="copy-dialog" aria-labelledby="copy-dialog-title">
         <h2 id="copy-dialog-title">Скопируйте текст вручную</h2>
@@ -154,5 +168,6 @@
             <button class="button button--secondary">Закрыть</button>
         </form>
     </dialog>
+    {% endif %}
 </body>
 </html>

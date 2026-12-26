@@ -3,24 +3,49 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>{% if editable %}Управление новостями · {% endif %}Новости e-commerce</title>
+    <title>{% if editable %}Управление новостями · {% endif %}Маржа медиа</title>
     <link rel="stylesheet" href="{{ url_for('static', path='feed.css').path }}">
     {% if editable %}<link rel="stylesheet" href="/static/admin.css">{% endif %}
     <script src="{{ url_for('static', path='feed.js').path }}" defer></script>
 </head>
-<body>
+<body{% if not editable %} class="reader"{% endif %}>
     {% if editable %}
     {% include "admin/header.html" %}
     {% else %}
-    <header class="masthead">
-        <div class="layout masthead__inner">
-            <h1><a href="{{ feed_url }}">Новости e-commerce</a></h1>
-            {% if admin_enabled %}<a href="{{ url_for('admin:dashboard').path }}">Войти в админку</a>{% endif %}
-        </div>
-    </header>
+    {% include "feed_header.html" %}
     {% endif %}
 
     <main class="layout feed">
+    {% if not editable %}
+        {% if not single_post %}
+        <aside id="topic-feed" aria-labelledby="topic-title" hidden>
+            <div class="feed-bar">
+                <h2 id="topic-title" aria-live="polite"></h2>
+                <button class="icon-button" type="button" aria-label="Закрыть рубрику" data-close-topic>
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M6 18 18 6"/></svg>
+                </button>
+            </div>
+            <div class="empty">
+                <strong>В рубрике пока нет новостей</strong>
+                <p>Здесь появятся публикации по выбранной теме.</p>
+            </div>
+        </aside>
+        {% endif %}
+        <section class="primary-feed" aria-label="Основная лента">
+        {% if not single_post %}
+        <div class="feed-bar">
+            {% if search %}
+            <h2>Поиск «{{ search }}»</h2>
+            <a class="reset-search" href="{{ feed_url }}">Сбросить</a>
+            {% else %}
+            <h2>Лента новостей</h2>
+            <a href="{{ feed_url }}" class="refresh-feed">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 5v6h-6M4 19v-6h6M5 8a8 8 0 0 1 15 3M4 13a8 8 0 0 0 15 3"/></svg>Обновить
+            </a>
+            {% endif %}
+        </div>
+        {% endif %}
+    {% endif %}
         {% if editable %}
         <h2 class="feed-heading">{{ "Редактирование новости" if single_post else "Управление новостями" }}</h2>
         <p class="feed-hint">После сохранения изменения сразу появятся в публичной ленте.</p>
@@ -31,28 +56,36 @@
             <a class="button button--secondary" href="">Повторить загрузку</a>
         </section>
         {% elif cards %}
+        {% if feed_day %}
+        <h3 class="day-heading" data-day="{{ feed_day.isoformat() }}" tabindex="-1">Новости {{ feed_day.strftime('%d.%m.%Y') }}</h3>
+        {% endif %}
         <div class="news-grid{% if single_post %} single-post{% endif %}">
             {% for card in cards %}
-            <article class="news-card"{% if not editable %} data-events="{{ url_for('record_event', news_id=card.id).path }}"{% endif %} id="news-{{ card.id }}" aria-label="{{ card.title }}">
+            <article class="news-card"{% if not editable %} data-events="{{ url_for('record_event', news_id=card.id).path }}"{% endif %} id="news-{{ card.id }}" {% if editable %}aria-label="{{ card.title }}"{% endif %}>
                 <div class="news-card__meta">
+                    {% if not editable %}<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>{% endif %}
                     <time datetime="{{ card.published_at.isoformat() }}">{{ card.display_date }}</time>
                     {% if card.is_feed_excerpt %}<span>По анонсу RSS</span>{% endif %}
                 </div>
-                <h2 class="news-card__title">{{ card.title }}</h2>
+                {% if editable %}<h2 class="news-card__title">{{ card.title }}</h2>{% endif %}
                 <div class="news-card__post">
                     <p class="news-card__summary">{% for line in card.summary.rstrip('.').splitlines() %}{{ line }}{% if not loop.last %}<br>{% endif %}{% endfor %}, — <a class="news-card__link" href="{{ card.url }}" target="_blank" rel="noopener noreferrer">{{ card.source }}</a>.</p>
                     {% if card.footnotes %}
                     <p class="news-card__footnotes" aria-label="Примечания из оригинальной публикации">{% for footnote in card.footnotes %}{{ footnote.marker }} {{ footnote.text }}{% if not loop.last %}<br>{% endif %}{% endfor %}</p>
                     {% endif %}
-                    <p class="news-card__signature">⚡️ {% if channel_url %}<a href="{{ channel_url }}" target="_blank" rel="noopener noreferrer">{{ channel_name }}</a>{% else %}{{ channel_name }}{% endif %}</p>
+                    {% if editable %}
+                        <p class="news-card__signature">⚡️ {% if channel_url %}<a href="{{ channel_url }}" target="_blank" rel="noopener noreferrer">{{ channel_name }}</a>{% else %}{{ channel_name }}{% endif %}</p>
+                    {% endif %}
                 </div>
                 <div class="news-card__actions">
-                    <button class="button button--secondary button--copy" type="button" data-copy>Скопировать</button>
+                    {% if editable %}
+                    <button class="button button--secondary button--copy" type="button" data-copy><span>Скопировать</span></button>
+                    {% endif %}
                     <div class="reactions" role="group" aria-label="Оценка новости"
                          data-reactions="{{ url_for('react_to_news', news_id=card.id).path }}">
                         {% for value, icon, label, count in [('like', '👍', 'Лайк', card.likes), ('dislike', '👎', 'Дизлайк', card.dislikes)] %}
                         <button class="reaction" type="button" aria-pressed="false" data-reaction="{{ value }}">
-                            <span class="reaction-icon" aria-hidden="true">{{ icon }}</span>
+                            <span class="reaction-icon" aria-hidden="true">{% if editable %}{{ icon }}{% else %}<svg viewBox="0 0 24 24"><path d="M7 10v11H3V10h4l4-5V2c3 0 4 2 3 7h5q3 0 2 4l-2 7q-.4 1-2 1H7"/></svg>{% endif %}</span>
                             <span class="visually-hidden">{{ label }}</span>
                             <span data-count>{{ count or "" }}</span>
                         </button>
@@ -84,6 +117,9 @@
         <section class="empty" aria-labelledby="feed-empty">
             {% if single_post %}
             <h2 id="feed-empty">Новость не найдена</h2>
+            {% elif search and not first_page_url %}
+            <h2 id="feed-empty">Ничего не найдено</h2>
+            <p>Попробуйте другое слово или название источника.</p>
             {% elif first_page_url %}
             <h2 id="feed-empty">Более ранних публикаций нет</h2>
             {% else %}
@@ -93,7 +129,15 @@
         </section>
         {% endif %}
 
-        {% if first_page_url or next_page_url %}
+        {% if feed_day %}
+        <nav class="day-navigation" aria-label="Продолжение ленты">
+            {% if next_page_url %}
+            <a class="button button--secondary" href="{{ next_page_url }}" rel="next"
+               {% if not next_day %}data-auto{% endif %}>{% if next_day %}Новости {{ next_day.strftime('%d.%m.%Y') }}{% else %}Загрузить ещё{% endif %}</a>
+            {% endif %}
+            <span role="status"></span>
+        </nav>
+        {% elif first_page_url or next_page_url %}
         <nav class="pagination" aria-label="Страницы ленты">
             {% if first_page_url %}
             <a class="button button--secondary" href="{{ first_page_url }}">К началу ленты</a>
@@ -103,8 +147,19 @@
             {% endif %}
         </nav>
         {% endif %}
+        {% if not editable %}</section>{% endif %}
     </main>
+    {% if not editable %}
+    <footer>
+        <div class="layout">
+            <a href="{{ feed_url }}">Маржа медиа</a>
+            {% if admin_enabled %}<a href="{{ url_for('admin:dashboard').path }}">Войти в админку</a>{% endif %}
+            <a href="#top">Наверх ↑</a>
+        </div>
+    </footer>
+    {% endif %}
 
+    {% if editable %}
     <p class="visually-hidden" id="copy-status" role="status"></p>
     <dialog class="copy-dialog" id="copy-dialog" aria-labelledby="copy-dialog-title">
         <h2 id="copy-dialog-title">Скопируйте текст вручную</h2>
@@ -113,5 +168,6 @@
             <button class="button button--secondary">Закрыть</button>
         </form>
     </dialog>
+    {% endif %}
 </body>
 </html>

@@ -12,6 +12,9 @@ import requests
 from pydantic import BaseModel, ConfigDict, ValidationError, model_validator
 from tenacity import before_sleep_log, retry, retry_if_exception_type, stop_after_attempt, wait_exponential
 
+from .news_quality import usable_summary
+from .post_format import format_errors
+
 from config import (
     ECOM_TOPIC_KEYWORDS,
     GIGACHAT_CA_BUNDLE,
@@ -55,6 +58,19 @@ class GigaChatError(RuntimeError):
 
 class GigaChatResponseError(GigaChatError):
     """Ответ модели не соответствует контракту классификации."""
+
+
+def generate_checked(draft, style, kind, retry="", *, attempts=3):
+    """Повторяет авторскую генерацию с описанием ошибок предыдущей попытки."""
+    if attempts < 1:
+        raise ValueError("Нужна хотя бы одна попытка")
+    for _ in range(attempts):
+        text = draft(retry)
+        errors = format_errors(text, kind, style)
+        if not errors:
+            return text
+        retry = "Перепиши текст. Исправь ошибки: " + ". ".join(errors)
+    raise GigaChatResponseError(f"Формат {kind} не прошёл проверку: {'; '.join(errors)}")
 
 
 class _TemporaryGigaChatError(GigaChatError):
@@ -114,7 +130,37 @@ class GigaChatClient:
         """Закрывает HTTP-сессию клиента."""
         self._session.close()
 
+    def complete(self, system: str, message: str, max_tokens: int = 1800, temperature: float = 0.4) -> str:
+        response = self._authorized_post("chat/completions", {
+            "model": GIGACHAT_CHAT_MODEL,
+            "messages": [{"role": "system", "content": system}, {"role": "user", "content": message}],
+            "temperature": temperature,
+            "max_tokens": max_tokens,
+        })
+        try:
+            choice = response["choices"][0]
+            content = choice["message"]["content"]
+            if choice["finish_reason"] == "stop" and isinstance(content, str) and content.strip():
+                return content.strip()
+        except (KeyError, TypeError, IndexError):
+            pass
+        raise GigaChatResponseError("GigaChat не вернул законченный текст")
+
     def classify(self, title: str, text: str, *, is_feed_excerpt: bool = False) -> Classification:
+        feedback = ""
+        for _ in range(2):
+            result = self._classify(title, text, is_feed_excerpt, feedback)
+            if not result.is_ecom:
+                return result
+            errors = format_errors(result.text, "short")
+            if not usable_summary(result.text, result.keywords):
+                errors.append("напиши полное предложение о событии с действием и объектом")
+            if not errors:
+                return result
+            feedback = ". ".join(errors)
+        raise GigaChatResponseError(f"Выжимка не прошла проверку после двух попыток: {feedback}")
+
+    def _classify(self, title, text, is_feed_excerpt, feedback):
         article = text[:ARTICLE_INPUT_CHARS]
         hints = _topic_hints(title, article)
         if is_feed_excerpt:
@@ -126,6 +172,8 @@ class GigaChatClient:
             message = f"Заголовок: {title}\n\nТекст: {article}"
         if hints:
             message = f"Найденные признаки тематики: {hints}\n\n{message}"
+        if feedback:
+            message += f"\nПерепиши выжимку с учётом ошибок: {feedback}."
         # Lite получает запрос со схемой результата, без параметров reasoning.
         response = self._authorized_post(
             "chat/completions",
@@ -157,7 +205,7 @@ class GigaChatClient:
                             'Для нерелевантной новости верни {"is_ecom":false,"text":null,"keywords":[]}. '
                             "Для e-commerce напиши "
                             "короткую новость для Telegram на русском. Сразу начни с события: кто и что "
-                            "сделал или собирается сделать. Обычно достаточно 1–3 предложений и 80–300 "
+                            "сделал или собирается сделать. Одно название компании или сервиса недопустимо. Обычно достаточно 1–3 предложений и 80–300 "
                             "знаков. Если в источнике мало фактов, одного короткого предложения достаточно. "
                             "Оставь важные цифры, сроки и условия. Для выручки и темпов роста укажи период "
                             "из источника. В рыночном обзоре дай актуальную динамику и связь с e-commerce. "
@@ -165,8 +213,8 @@ class GigaChatClient:
                             "показатели только онлайн-игрока. В остальных сравнениях пиши каждую цифру "
                             "рядом с её компанией. Избегай перечислений со словом «соответственно». "
                             "Опускай показатели с неясной привязкой. "
-                            "Если в новости несколько самостоятельных показателей, можно дать их коротким "
-                            "списком со строками, начинающимися с тире. Пиши просто и конкретно, без "
+                            "Максимум 399 знаков, один или два абзаца через пустую строку, "
+                            "без списков. Пиши просто и конкретно, без "
                             "канцелярита, вступления, выводов от себя и новых фактов. Сохрани дату, "
                             "если она определяет, когда вступает в силу изменение. Если заголовок и текст "
                             "расходятся о сроках или статусе события, опирайся на текст. Будущие события "

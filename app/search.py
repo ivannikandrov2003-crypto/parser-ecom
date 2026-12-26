@@ -8,6 +8,7 @@ from elasticsearch import ApiError, BadRequestError, NotFoundError, TransportErr
 from config import NEWS_DUPLICATE_MIN_MATCHES, NEWS_DUPLICATE_SCORE, NEWS_RETENTION_DAYS, NEWS_SEARCH_INDEX
 
 from .database import SEARCH_LOCK, try_lock_async
+from .news_quality import normalized_words
 
 logger = logging.getLogger(__name__)
 
@@ -45,16 +46,55 @@ async def ensure_index(db, elastic):
             raise
 
 
-def normalized_words(header):
-    return re.findall(r"[^\W_]+", header.casefold().replace("ё", "е"))
+def facts(words):
+    return {w for w in words if w in {"не", "без"} or any(c.isdigit() for c in w)}
+
+
+# Сравниваем только первое предложение: дальше часто идут детали конкретного СМИ.
+def summary_lead(text):
+    return normalized_words(re.split(r"[.!?]\s+", text or "", maxsplit=1)[0])
+
+
+def launch_signature(words):
+    """Участник, действие и предмет запуска, без вводных слов и деталей."""
+    if len(words) < 5 or words[1] not in {"запустил", "запустила", "запустили", "запустило"}:
+        return None
+    subject = {"сбербанк": "сбер"}.get(words[0], words[0])
+    if subject in {"компания", "банк", "сеть", "маркетплейс", "сервис"}:
+        return None
+    terms = set()
+    for i, word in enumerate(words[2:], start=2):
+        if word in {"но", "которые", "который", "которая"} or word.startswith("позволяющ"):
+            words = words[:i]
+            break
+        if word.startswith(("оплат", "оплач")):
+            terms.add("оплата")
+        elif word.startswith(("покупк", "покупо", "заказ")):
+            terms.add("покупка")
+        elif word.startswith("агент"):
+            terms.add("ии-агент" if words[i - 1] == "ии" else "агент")
+        elif len(word) >= 4 and word not in {
+            "через", "помощью", "сервис", "товаров", "способных", "самостоятельно", "автоматически",
+        }:
+            terms.add(word)
+    return subject, facts(words), terms
+
+
+def same_summary(left, right):
+    # Длинная общая выжимка с дополнительной атрибуцией в конце.
+    size = min(len(left), len(right))
+    if size >= 9 and left[:size] == right[:size] and size / max(len(left), len(right)) >= 0.7:
+        return facts(left) == facts(right)
+    a, b = launch_signature(left), launch_signature(right)
+    if not a or not b or a[:2] != b[:2]:
+        return False
+    common = a[2] & b[2]
+    return len(common) >= 3 and (a[2] <= b[2] or b[2] <= a[2])
 
 
 def title_score(left, right):
     """Коэффициент Дайса по словам с проверкой совпадающих пар слов."""
     # Не объединяем похожие заголовки с разными цифрами или отрицанием.
-    def facts(words):
-        return {w for w in words if w in {"не", "без"} or any(c.isdigit() for c in w)}
-
     a, b = set(left), set(right)
     common = len(a & b)
     if common < 5 or facts(a) != facts(b):
@@ -79,12 +119,15 @@ async def find_duplicate(db, elastic, candidate):
     )
     words = normalized_words(candidate["header"])
     summary = candidate["ai_summary"]
+    lead = summary_lead(summary)
     best = None
     for row in await cursor.fetchall():
         if summary and summary == row["ai_summary"]:
             return row["id"], 1.0
         other = normalized_words(row["header"])
         if words == other and len(words) >= 3:
+            return row["id"], 1.0
+        if facts(words) == facts(other) and same_summary(lead, summary_lead(row["ai_summary"])):
             return row["id"], 1.0
         score = title_score(words, other)
         if score and (best is None or score > best[1]):

@@ -26,7 +26,8 @@ async def claim(db):
             WHERE NOT checked AND classification_failed_at IS NULL AND next_attempt_at <= now()
               AND (claim_until IS NULL OR claim_until <= now())
               AND ai_summary IS NULL
-            ORDER BY next_attempt_at, id
+            ORDER BY (published_at >= now() - interval '24 hours') DESC NULLS LAST,
+                     (attempts = 0) DESC, next_attempt_at, id
             LIMIT 1 FOR UPDATE SKIP LOCKED
         )
         UPDATE raw_news r SET claim_token = %s, claim_until = now() + interval '10 minutes',

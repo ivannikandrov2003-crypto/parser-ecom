@@ -3,7 +3,7 @@ from unittest.mock import AsyncMock, Mock, patch
 from uuid import uuid4
 
 from app.ai_worker import classify_next
-from app.gigachat_client import GigaChatClient, GigaChatResponseError
+from app.gigachat_client import Classification, GigaChatClient, GigaChatResponseError
 
 
 class ClassificationTest(unittest.IsolatedAsyncioTestCase):
@@ -65,3 +65,30 @@ class ClassificationTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(params[1:], (1, True, article["id"], article["claim_token"]))
         self.assertIn("json_invalid", logs.output[0])
         self.assertIn("требует проверки", logs.output[1])
+
+    def test_incomplete_summary_retried_once(self):
+        def answer(text):
+            return {"choices": [{"finish_reason": "stop", "message": {"content":
+                    '{"is_ecom":true,"text":"' + text + '","keywords":["Яндекс Такси"]}'}}]}
+        valid = "Яндекс Такси запустил доставку заказов."
+        with patch.object(self.client, "_authorized_post", side_effect=[answer("Яндекс Такси."), answer(valid)]) as post:
+            self.assertEqual(self.client.classify("Заголовок", "Статья").text, valid)
+            self.assertEqual(post.call_count, 2)
+        with patch.object(self.client, "_authorized_post", return_value=answer("Сбер2В")) as post:
+            with self.assertRaises(GigaChatResponseError):
+                self.client.classify("Заголовок", "Статья")
+            self.assertEqual(post.call_count, 2)
+
+    def test_telegram_retries_format_errors(self):
+        valid = "Покупатели оценили кассы самообслуживания и умные весы."
+
+        def result(text):
+            return Classification(is_ecom=True, text=text, keywords=["Перекрёсток"])
+
+        for draft, reason in [("🚀 " + valid, "эмодзи: 0"), ("Опрос покупателей\n\n" + valid, "заголовок"),
+                              (valid * 10, "399"), ("– " + valid, "списков")]:
+            with self.subTest(reason=reason), patch.object(
+                self.client, "_classify", side_effect=[result(draft), result(valid)]
+            ) as call:
+                self.assertEqual(self.client.classify("Опрос", valid).text, valid)
+                self.assertIn(reason, call.call_args.args[-1])

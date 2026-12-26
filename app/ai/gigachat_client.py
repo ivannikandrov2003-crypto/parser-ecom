@@ -129,10 +129,10 @@ class GigaChatClient:
             pass
         raise GigaChatResponseError("GigaChat не вернул законченный текст")
 
-    def classify(self, title: str, text: str, *, is_feed_excerpt: bool = False) -> Classification:
+    def classify(self, title: str, text: str, *, is_feed_excerpt: bool = False, system: str | None = None) -> Classification:
         feedback = ""
         for _ in range(2):
-            result = self._classify(title, text, is_feed_excerpt, feedback)
+            result = self._classify(title, text, is_feed_excerpt, feedback, system=system)
             if not result.is_ecom:
                 return result
             errors = format_errors(result.text, "short")
@@ -143,7 +143,7 @@ class GigaChatClient:
             feedback = ". ".join(errors)
         raise GigaChatResponseError(f"Выжимка не прошла проверку после двух попыток: {feedback}")
 
-    def _classify(self, title, text, is_feed_excerpt, feedback):
+    def _classify(self, title, text, is_feed_excerpt, feedback, system=None):
         message = prompts.user_prompt(title, text, is_feed_excerpt=is_feed_excerpt, feedback=feedback)
         # Lite получает запрос со схемой результата, без параметров reasoning.
         response = self._authorized_post(
@@ -151,7 +151,7 @@ class GigaChatClient:
             {
                 "model": GIGACHAT_CHAT_MODEL,
                 "messages": [
-                    {"role": "system", "content": prompts.system_prompt()},
+                    {"role": "system", "content": system if system is not None else prompts.system_prompt()},
                     {"role": "user", "content": message},
                 ],
                 "temperature": 0.1,

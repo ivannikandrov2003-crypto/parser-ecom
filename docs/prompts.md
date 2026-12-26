@@ -1,10 +1,10 @@
 # Системные промпты проекта
 
-В проекте ровно **один вызов языковой модели** — классификация и выжимка новостей через GigaChat в `app/ai/gigachat_client.py` (`GigaChatClient.classify`). Тексты промптов и сборка сообщений вынесены в `app/ai/prompts.py`, настройки — в `app/ai/settings.py`. Все остальные тексты (посты в Telegram, email-дайджест, веб-лента) формируются детерминированными шаблонами без LLM — они перечислены в конце для полноты.
+В проекте ровно **один вызов языковой модели** — классификация и выжимка новостей через GigaChat в `app/ai/gigachat_client.py` (`GigaChatClient.classify`). Тексты промптов хранятся в Markdown-файлах в `app/ai/prompts/` (категории: system-role, extraction-routing, rag-grounded, transformation-copilot, evaluation-judge), загрузка и сборка — в `app/ai/prompts.py`, настройки — в `app/ai/settings.py`. Для экспериментов с промптами есть ноутбук `app/ai/prompt_lab.ipynb`, который читает те же файлы. Все остальные тексты (посты в Telegram, email-дайджест, веб-лента) формируются детерминированными шаблонами без LLM — они перечислены в конце для полноты.
 
 ## 1. Системный промпт классификации
 
-**Где:** `app/ai/prompts.py`, функция `system_prompt()`; подключается в `app/ai/gigachat_client.py` (`GigaChatClient.classify`) в массиве `messages` с `"role": "system"`.
+**Где:** md-файлы `app/ai/prompts/01-system-role/news-analyst.md` (роль, границы, запреты) и `app/ai/prompts/02-extraction-routing/news-classification.md` (схема ответа и стиль выжимки); склеиваются в `app/ai/prompts.py` (`system_prompt()`). Подключается в `app/ai/gigachat_client.py` (`GigaChatClient.classify`) в массиве `messages` с `"role": "system"`.
 
 **Когда используется:** AI-воркер (`app/ai/ai_worker.py`) обрабатывает каждую запись `raw_news` — один запрос к GigaChat на статью. Модель `GigaChat-2` (Lite), `temperature=0.1`, `max_tokens=700`, строгая JSON-схема ответа `Classification {is_ecom, text, keywords}`.
 
@@ -13,6 +13,8 @@
 **Динамическая часть:** `{NEWS_MAX_KEYWORDS}` подставляется из `app/ai/settings.py` (по умолчанию 8).
 
 ### Текст промпта (дословно)
+
+Промпт разбит на два md-файла (см. «Где» выше); ниже — объединённый текст. При загрузке переносы строк и отступы нормализуются в пробелы, поэтому md-файлы можно форматировать для читаемости.
 
 ```
 Отбери материал для рубрики e-commerce. Ищи содержательную связь в заголовке

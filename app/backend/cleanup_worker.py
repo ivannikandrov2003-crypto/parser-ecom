@@ -7,7 +7,7 @@ from psycopg import Error
 
 from config import LOG_LEVEL, NEWS_CLEANUP_INTERVAL_MINUTES, NEWS_RETENTION_DAYS
 
-from .database import SEARCH_LOCK, connect_async, try_lock_async
+from ..database import SEARCH_LOCK, connect_async, try_lock_async
 
 logger = logging.getLogger(__name__)
 

@@ -12,7 +12,7 @@ from pydantic import BaseModel, Field, StringConstraints
 
 from config import ADMIN_PASSWORD, ADMIN_USERNAME, HTML_SOURCES, SOURCES, TELEGRAM_INPUT_CHANNELS
 
-from .database import connect_async
+from ..database import connect_async
 from .models import MOSCOW, NEWS_TEXT_MAX_LENGTH, NEWS_TITLE_MAX_LENGTH
 from .routes import NEWS_NOT_FOUND, QUEUE_STATS, FeedBeforeTime, FeedBeforeUrl, queue_collection, render_feed
 
@@ -48,7 +48,7 @@ admin_app = FastAPI(
     redoc_url=None,
     openapi_url=None,
 )
-templates = Jinja2Templates(directory=Path(__file__).with_name("templates"))
+templates = Jinja2Templates(directory=Path(__file__).resolve().parents[1] / "frontend" / "templates")
 
 
 @admin_app.get("/", name="dashboard", response_class=HTMLResponse)

@@ -4,8 +4,8 @@ from unittest.mock import AsyncMock, patch
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from app.admin import admin_app
-from app.routes import router
+from app.backend.admin import admin_app
+from app.backend.routes import router
 
 
 class AdminAccessTests(unittest.TestCase):
@@ -15,8 +15,8 @@ class AdminAccessTests(unittest.TestCase):
         app.mount("/admin", admin_app, name="admin")
         self.client = TestClient(app)
         self.addCleanup(self.client.close)
-        self.enterContext(patch.multiple("app.admin", ADMIN_USERNAME="admin", ADMIN_PASSWORD="test-secret"))
-        self.queue = self.enterContext(patch("app.admin.queue_collection", new_callable=AsyncMock))
+        self.enterContext(patch.multiple("app.backend.admin", ADMIN_USERNAME="admin", ADMIN_PASSWORD="test-secret"))
+        self.queue = self.enterContext(patch("app.backend.admin.queue_collection", new_callable=AsyncMock))
         self.auth = ("admin", "test-secret")
         self.origin = {"Origin": "http://testserver"}
 
@@ -24,7 +24,7 @@ class AdminAccessTests(unittest.TestCase):
         self.assertIn(self.client.post("/api/refresh").status_code, (404, 405))
 
     def test_only_admin_can_access_panel(self):
-        with patch("app.admin.connect_async") as connect:
+        with patch("app.backend.admin.connect_async") as connect:
             for auth in (None, ("editor", "test-secret"), ("admin", "wrong")):
                 for path in ("/admin/", "/admin/feed/", "/admin/popularity/"):
                     self.assertEqual(self.client.get(path, auth=auth).status_code, 401)
@@ -47,7 +47,7 @@ class AdminAccessTests(unittest.TestCase):
         self.queue.assert_awaited_once()
 
     def test_invalid_metric_and_event_are_rejected_before_db_access(self):
-        with patch("app.admin.connect_async") as admin_db, patch("app.routes.connect_async") as db:
+        with patch("app.backend.admin.connect_async") as admin_db, patch("app.backend.routes.connect_async") as db:
             response = self.client.get("/admin/popularity/?metric=unknown", auth=self.auth)
             self.assertEqual(response.status_code, 422)
             url = "/api/news/1/events"

@@ -13,7 +13,7 @@ from psycopg import Error
 
 from config import EMAIL_PASSWORD, EMAIL_RECIPIENT, EMAIL_SENDER, KEYWORDS, LOG_LEVEL, SMTP_PORT, SMTP_SERVER
 
-from .database import connect_async, try_lock_async
+from ..database import connect_async, try_lock_async
 
 logger = logging.getLogger(__name__)
 EMAIL_LOCK = 51005

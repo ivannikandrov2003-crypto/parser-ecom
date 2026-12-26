@@ -75,7 +75,7 @@ services:
 
   parser:
     <<: *app-image
-    command: [ "python", "-m", "app.collection" ]
+    command: [ "python", "-m", "app.backend.collection" ]
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -92,7 +92,7 @@ services:
 
   ai:
     <<: *app-image
-    command: [ "python", "-m", "app.ai_worker" ]
+    command: [ "python", "-m", "app.ai.ai_worker" ]
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -114,7 +114,7 @@ services:
 
   telegram:
     <<: *app-image
-    command: [ "python", "-m", "app.telegram_worker" ]
+    command: [ "python", "-m", "app.backend.telegram_worker" ]
     restart: on-failure
     depends_on:
       postgres:
@@ -149,7 +149,7 @@ services:
   email:
     <<: *app-image
     restart: on-failure
-    command: [ "python", "-m", "app.email_worker" ]
+    command: [ "python", "-m", "app.backend.email_worker" ]
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -165,7 +165,7 @@ services:
 
   cleanup:
     <<: *app-image
-    command: [ "python", "-m", "app.cleanup_worker" ]
+    command: [ "python", "-m", "app.backend.cleanup_worker" ]
     depends_on:
       migrate:
         condition: service_completed_successfully

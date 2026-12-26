@@ -4,7 +4,7 @@ from zoneinfo import ZoneInfo
 
 from pydantic import AnyHttpUrl, AwareDatetime, BaseModel, Field
 
-from .footnotes import Footnote
+from ..shared.footnotes import Footnote
 
 MOSCOW = ZoneInfo("Europe/Moscow")
 NEWS_TITLE_MAX_LENGTH = 500

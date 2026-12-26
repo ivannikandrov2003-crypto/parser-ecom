@@ -11,7 +11,7 @@ from zoneinfo import ZoneInfo
 
 from bs4 import BeautifulSoup
 
-from parser import FeedArticle, FeedResponse, FetchError, _check_status, fetch_page, parse_date
+from .parser import FeedArticle, FeedResponse, FetchError, _check_status, fetch_page, parse_date
 
 MOSCOW = ZoneInfo("Europe/Moscow")
 MONTHS = "января февраля марта апреля мая июня июля августа сентября октября ноября декабря".split()

@@ -1,8 +1,8 @@
 import unittest
 from unittest.mock import Mock
 
-from app.gigachat_client import GigaChatResponseError, generate_checked
-from app.post_format import format_errors
+from app.ai.gigachat_client import GigaChatResponseError, generate_checked
+from app.ai.post_format import format_errors
 
 VALID = "Покупатели «Перекрёстка» оценили кассы самообслуживания и умные весы."
 

@@ -12,7 +12,7 @@ import requests
 from pydantic import BaseModel, ConfigDict, ValidationError, model_validator
 from tenacity import before_sleep_log, retry, retry_if_exception_type, stop_after_attempt, wait_exponential
 
-from .news_quality import usable_summary
+from ..shared.news_quality import usable_summary
 from .post_format import format_errors
 
 from config import (

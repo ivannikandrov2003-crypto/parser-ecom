@@ -11,9 +11,9 @@ from psycopg.types.json import Jsonb
 
 from config import AI_POLL_SECONDS, ES_URL, LOG_LEVEL, NEWS_DUPLICATE_MIN_MATCHES, NEWS_MAX_KEYWORDS
 
-from .database import connect_async
+from ..database import connect_async
+from ..backend.search import sync_next
 from .gigachat_client import GigaChatClient, GigaChatError, GigaChatResponseError
-from .search import sync_next
 
 logger = logging.getLogger(__name__)
 

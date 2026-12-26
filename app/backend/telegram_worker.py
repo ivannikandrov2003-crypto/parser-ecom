@@ -31,9 +31,9 @@ from config import (
     TELEGRAM_CHANNEL_URL, TELEGRAM_PROXY, TELEGRAM_PUBLISH_ENABLED,
 )
 
-from .database import connect_async, try_lock_async
-from .footnotes import attach_footnotes
-from .news_quality import usable_summary
+from ..database import connect_async, try_lock_async
+from ..shared.footnotes import attach_footnotes
+from ..shared.news_quality import usable_summary
 from .mtproxy import MTProxyBot, RetryDelivery, parse_mtproxy
 from .telegram_http import ProxySession, error_chain
 from .telegram_proxy_pool import PoolUnavailable, ProxyPool

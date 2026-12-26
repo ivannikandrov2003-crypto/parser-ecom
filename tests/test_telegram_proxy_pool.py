@@ -8,8 +8,8 @@ from unittest.mock import AsyncMock, patch
 from aiogram.exceptions import TelegramRetryAfter, TelegramUnauthorizedError
 from aiogram.methods import GetMe
 
-from app import telegram_proxy_pool as pool
-from app import telegram_worker as worker
+from app.backend import telegram_proxy_pool as pool
+from app.backend import telegram_worker as worker
 
 FIRST = "socks5://1.1.1.1:1080"
 SECOND = "socks5://8.8.8.8:1080"

@@ -4,8 +4,8 @@ from unittest.mock import AsyncMock, patch
 
 from fastapi.testclient import TestClient
 
-from app.main import app
-from app.routes import PAGE_SIZE
+from app.backend.main import app
+from app.backend.routes import PAGE_SIZE
 
 
 def article(i, when):
@@ -23,7 +23,7 @@ class DailyFeedTests(TestCase):
     def feed(self, rows, url="/"):
         db = AsyncMock()
         db.execute.return_value.fetchall.return_value = rows
-        with patch("app.routes.connect_async", new_callable=AsyncMock) as connect:
+        with patch("app.backend.routes.connect_async", new_callable=AsyncMock) as connect:
             connect.return_value.__aenter__.return_value = db
             response = TestClient(app).get(url)
         self.assertEqual(response.status_code, 200)

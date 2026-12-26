@@ -2,16 +2,16 @@ import unittest
 from unittest.mock import AsyncMock, Mock, patch
 from uuid import uuid4
 
-from app.ai_worker import classify_next
-from app.gigachat_client import Classification, GigaChatClient, GigaChatResponseError
+from app.ai.ai_worker import classify_next
+from app.ai.gigachat_client import Classification, GigaChatClient, GigaChatResponseError
 
 
 class ClassificationTest(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         with (
-            patch("app.gigachat_client.GIGACHAT_CLIENT_ID", "test-id"),
-            patch("app.gigachat_client.GIGACHAT_CLIENT_SECRET", "test-secret"),
-            patch("app.gigachat_client.GIGACHAT_SCOPE", "GIGACHAT_API_PERS"),
+            patch("app.ai.gigachat_client.GIGACHAT_CLIENT_ID", "test-id"),
+            patch("app.ai.gigachat_client.GIGACHAT_CLIENT_SECRET", "test-secret"),
+            patch("app.ai.gigachat_client.GIGACHAT_SCOPE", "GIGACHAT_API_PERS"),
         ):
             self.client = GigaChatClient()
         self.addCleanup(self.client.close)
@@ -53,9 +53,9 @@ class ClassificationTest(unittest.IsolatedAsyncioTestCase):
         response = {"choices": [{"message": {"content": "Не JSON"}, "finish_reason": "stop"}]}
 
         with (
-            patch("app.ai_worker.claim", return_value=article),
+            patch("app.ai.ai_worker.claim", return_value=article),
             patch.object(self.client, "_authorized_post", return_value=response) as post,
-            self.assertLogs("app.ai_worker", level="WARNING") as logs,
+            self.assertLogs("app.ai.ai_worker", level="WARNING") as logs,
         ):
             self.assertTrue(await classify_next(db, self.client))
 

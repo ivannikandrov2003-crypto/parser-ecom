@@ -2,7 +2,7 @@ import unittest
 from datetime import datetime, timezone
 from unittest.mock import AsyncMock, patch
 
-from app.search import find_duplicate, index_document
+from app.backend.search import find_duplicate, index_document
 
 
 def article(header, summary, raw_id=58):
@@ -46,7 +46,7 @@ class DuplicateTest(unittest.IsolatedAsyncioTestCase):
     async def test_retry_checks_summary_before_indexing(self):
         self.cursor.fetchone.side_effect = [None, dict(article("Другой заголовок", "Та же выжимка"), news_id=9)]
         self.cursor.fetchall.return_value = [dict(id=4, header="Первый заголовок", ai_summary="Та же выжимка")]
-        with patch("app.search.mark_duplicate") as mark:
+        with patch("app.backend.search.mark_duplicate") as mark:
             await index_document(self.db, self.elastic, dict(news_id=9, operation="index"), fresh=False)
             mark.assert_awaited_once_with(self.db, 58, (4, 1.0), news_id=9)
         self.elastic.index.assert_not_awaited()

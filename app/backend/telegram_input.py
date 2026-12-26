@@ -11,7 +11,7 @@ from time import monotonic
 
 from bs4 import BeautifulSoup
 
-from parser import FeedArticle, FetchError, fetch_page, parse_date
+from .parser import FeedArticle, FetchError, fetch_page, parse_date
 
 CLIENT_LOCK = Lock()
 
@@ -82,7 +82,7 @@ class TDLib:
             if state == "authorizationStateWaitTdlibParameters":
                 self.request("setTdlibParameters", **self.parameters)
             elif not interactive:
-                raise FetchError("TDLib: требуется авторизация командой python -m app.telegram_input")
+                raise FetchError("TDLib: требуется авторизация командой python -m app.backend.telegram_input")
             elif state == "authorizationStateWaitPhoneNumber":
                 self.request("setAuthenticationPhoneNumber", phone_number=input("Телефон Telegram: ").strip())
             elif state == "authorizationStateWaitCode":

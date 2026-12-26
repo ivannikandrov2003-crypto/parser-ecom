@@ -9,9 +9,7 @@ import psycopg
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
-from config import LOG_LEVEL
-
-from .footnotes import extract_footnotes
+from ..shared.footnotes import extract_footnotes
 
 COLLECTION_LOCK = 51001
 SEARCH_LOCK = 51002
@@ -68,8 +66,3 @@ def migrate():
                 backfill_source_footnotes(db)
             db.execute("INSERT INTO schema_migrations (name) VALUES (%s)", (path.name,))
             logging.info("Применена миграция %s", path.name)
-
-
-if __name__ == "__main__":
-    logging.basicConfig(level=LOG_LEVEL)
-    migrate()

@@ -2,6 +2,8 @@
 
 Локальная веб-версия собирает свежие новости из RSS, с новостных страниц и из публичных Telegram-каналов. GigaChat 2 Lite (`GigaChat-2`) за один запрос определяет тему, пишет выжимку и выделяет ключевые слова. Ответ запрашивается по JSON-схеме. Elasticsearch ищет дубликаты по этим словам через BM25. PostgreSQL хранит исходники, результаты обработки и готовые новости для веб-ленты.
 
+Код разделён на модули внутри `app/`: `ai/` — GigaChat и AI-воркер, `backend/` — API, сбор и фоновые процессы, `database/` — PostgreSQL и миграции, `frontend/` — статика и шаблоны, `shared/` — общие доменные утилиты.
+
 ## Запуск веб-версии
 
 1. Запустите Docker и подготовьте `.env` по образцу `.env.example`. Для классификации заполните `GIGACHAT_CLIENT_ID`, `GIGACHAT_CLIENT_SECRET` и при необходимости `GIGACHAT_SCOPE`.
@@ -55,23 +57,23 @@ POSTGRES_IMAGE=mirror.gcr.io/library/postgres:17 docker compose up -d --build
 
 RSS, список HTML-страниц и публичные каналы заданы в `config.py`. Сборщик пробует RSS, открытый новостной раздел и затем настроенные для источника запасные способы. Playwright используется для выбранных сайтов, где список или текст может загружаться через JavaScript. Docker-образ включает Chromium. При локальном запуске установите его командой `python -m playwright install chromium`. Для уже установленного Chromium или Chrome можно указать путь к исполняемому файлу в `PLAYWRIGHT_CHROMIUM_EXECUTABLE`.
 
-Для публичных Telegram-каналов сборщик использует TDLib при наличии авторизованной сессии. Публичный веб-просмотр служит запасным способом. Для авторизации заполните `TDLIB_API_ID` и `TDLIB_API_HASH` в `.env` своими данными с [my.telegram.org](https://my.telegram.org/). Локально запустите `python -m app.telegram_input` и введите данные входа в терминале. Сессия сохраняется в `~/.local/state/parser-ecom/tdlib`. Путь можно изменить через `TDLIB_SESSION_DIR`.
+Для публичных Telegram-каналов сборщик использует TDLib при наличии авторизованной сессии. Публичный веб-просмотр служит запасным способом. Для авторизации заполните `TDLIB_API_ID` и `TDLIB_API_HASH` в `.env` своими данными с [my.telegram.org](https://my.telegram.org/). Локально запустите `python -m app.backend.telegram_input` и введите данные входа в терминале. Сессия сохраняется в `~/.local/state/parser-ecom/tdlib`. Путь можно изменить через `TDLIB_SESSION_DIR`.
 
 В Docker сессия сохраняется в томе `tdlib-session`. После сборки образа авторизуйтесь в том же томе:
 
 ```sh
 docker compose stop parser
-docker compose run --rm --no-deps parser python -m app.telegram_input
+docker compose run --rm --no-deps parser python -m app.backend.telegram_input
 docker compose up -d parser
 ```
 
-Для проверки списка источников и пробной загрузки публикаций без записи в базу запустите `python -m app.source_audit --all-routes`. Команда выдаёт по строке JSON на источник. Значение `within_24h` показывает, попадает ли проверенная публикация в окно обычного сбора.
+Для проверки списка источников и пробной загрузки публикаций без записи в базу запустите `python -m app.backend.source_audit --all-routes`. Команда выдаёт по строке JSON на источник. Значение `within_24h` показывает, попадает ли проверенная публикация в окно обычного сбора.
 
 ## Публикация в Telegram
 
 Добавьте бота администратором своего канала с правом публиковать сообщения. В `.env` задайте `TELEGRAM_BOT_TOKEN` и `TELEGRAM_CHANNEL_ID` (например, `@my_channel` или числовой ID со знаком минус). Примените настройки командой `docker compose up -d --build`.
 
-По умолчанию VPN выключен (`TELEGRAM_VPN_MODE=off`). Воркер и проверка `python -m app.telegram_vpn` используют `PROXY_URL` без чтения VPN-профилей. Для совместимости при пустом `PROXY_URL` используется `TELEGRAM_PROXY`. Для отправки через прокси укажите в `.env` одну строку, например `PROXY_URL=socks5://user:password@proxy.example.com:1080` или `PROXY_URL=http://proxy.example.com:8080`. Спецсимволы в логине и пароле кодируйте в формате URL (например, `@` как `%40`). Если обе переменные пусты, подключение прямое. Настройка действует только на отправку и проверку подключения бота. Сбор новостей из каналов не меняется. После изменения выполните `docker compose up -d --build telegram`.
+По умолчанию VPN выключен (`TELEGRAM_VPN_MODE=off`). Воркер и проверка `python -m app.backend.telegram_vpn` используют `PROXY_URL` без чтения VPN-профилей. Для совместимости при пустом `PROXY_URL` используется `TELEGRAM_PROXY`. Для отправки через прокси укажите в `.env` одну строку, например `PROXY_URL=socks5://user:password@proxy.example.com:1080` или `PROXY_URL=http://proxy.example.com:8080`. Спецсимволы в логине и пароле кодируйте в формате URL (например, `@` как `%40`). Если обе переменные пусты, подключение прямое. Настройка действует только на отправку и проверку подключения бота. Сбор новостей из каналов не меняется. После изменения выполните `docker compose up -d --build telegram`.
 
 ### Автоматический выбор SOCKS5
 
@@ -84,11 +86,11 @@ PROXY_URL=auto
 
 Сессия рассылки начинается, когда в очереди появляются готовые к отправке новости, и заканчивается, когда воркер обнаруживает, что таких новостей больше нет. При пустой очереди проверка не запускается.
 
-Перед каждой сессией воркер скачивает [socks5.txt](https://raw.githubusercontent.com/kort0881/telegram-proxy-collector/main/socks5.txt). При недоступности GitHub он повторно проверяет адреса из последнего списка в памяти. Встроенный Bash-скрипт `app/check_telegram_socks5.sh` получает только публичные IPv4-адреса и порты. Он проверяет до восьми прокси одновременно с тайм-аутом 12 секунд на адрес, проверяет TLS-сертификат Telegram и ожидает ответ 401 на тестовый токен. Настоящий токен скрипту не передаётся.
+Перед каждой сессией воркер скачивает [socks5.txt](https://raw.githubusercontent.com/kort0881/telegram-proxy-collector/main/socks5.txt). При недоступности GitHub он повторно проверяет адреса из последнего списка в памяти. Встроенный Bash-скрипт `app/backend/check_telegram_socks5.sh` получает только публичные IPv4-адреса и порты. Он проверяет до восьми прокси одновременно с тайм-аутом 12 секунд на адрес, проверяет TLS-сертификат Telegram и ожидает ответ 401 на тестовый токен. Настоящий токен скрипту не передаётся.
 
 Воркер выбирает самый быстрый из прошедших проверку адресов, который подтверждает доступ бота через `getMe`. Во время рассылки он проверяет связь раз в минуту и при сбое переходит к следующему адресу. Если все прокси недоступны, воркер оставляет очередь без изменений и через минуту повторяет поиск. Прямого подключения к Telegram в режиме `auto` нет. Публичный прокси видит IP сервера и время соединения.
 
-Проверка без публикации выполняется командой `docker compose run --rm --no-deps --build telegram python -m app.telegram_vpn`. Чтобы применить настройки к рабочему контейнеру, выполните `docker compose up -d --build telegram`.
+Проверка без публикации выполняется командой `docker compose run --rm --no-deps --build telegram python -m app.backend.telegram_vpn`. Чтобы применить настройки к рабочему контейнеру, выполните `docker compose up -d --build telegram`.
 
 ### Обработка сбоев
 
@@ -113,7 +115,7 @@ API_HASH=
 PROXY_URL="https://t.me/proxy?server=proxy.example.org&port=8443&secret=REPLACE_ME"
 ```
 
-Используются существующие `TELEGRAM_BOT_TOKEN` и `TELEGRAM_CHANNEL_ID`. Авторизация бота хранится в памяти процесса отдельно от сессии сбора новостей. При отказе MTProxy прямого подключения нет. Проверить вход без публикации можно командой `docker compose run --rm --no-deps --build telegram python -m app.telegram_vpn`. Для применения настроек к воркеру выполните `docker compose up -d --build telegram`.
+Используются существующие `TELEGRAM_BOT_TOKEN` и `TELEGRAM_CHANNEL_ID`. Авторизация бота хранится в памяти процесса отдельно от сессии сбора новостей. При отказе MTProxy прямого подключения нет. Проверить вход без публикации можно командой `docker compose run --rm --no-deps --build telegram python -m app.backend.telegram_vpn`. Для применения настроек к воркеру выполните `docker compose up -d --build telegram`.
 
 ### VPN по требованию для Bot API
 
@@ -138,7 +140,7 @@ TELEGRAM_VPN_DNS=1.1.1.1
 
 ```bash
 docker compose stop telegram
-docker compose run --rm --no-deps --build telegram python -m app.telegram_vpn
+docker compose run --rm --no-deps --build telegram python -m app.backend.telegram_vpn
 ```
 
 Если в журнале есть `WireGuard handshake отсутствует`, проверьте доступность UDP-порта сервера, ключи и Endpoint. Если обмен ключами состоялся, а в цепочке есть `TunnelDNSError`, проверьте DNS и AllowedIPs профиля. При сбое запроса к `TELEGRAM_VPN_DNS` бот повторяет запрос через первый IPv4 DNS из профиля WireGuard или через тот же сервер, если в профиле нет DNS. Оба запроса идут через туннель. После успешной проверки запустите воркер командой `docker compose up -d telegram`.

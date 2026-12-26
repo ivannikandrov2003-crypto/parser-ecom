@@ -20,7 +20,7 @@ if ADMIN_PASSWORD:
 
 
 app = FastAPI(title="Новости e-commerce")
-app.mount("/static", StaticFiles(directory=Path(__file__).with_name("static")), name="static")
+app.mount("/static", StaticFiles(directory=Path(__file__).resolve().parents[1] / "frontend" / "static"), name="static")
 app.include_router(router)
 if ADMIN_PASSWORD:
     app.mount("/admin", admin_app, name="admin")

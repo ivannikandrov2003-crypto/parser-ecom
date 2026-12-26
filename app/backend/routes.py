@@ -15,13 +15,13 @@ from pydantic import AnyHttpUrl, AwareDatetime, BaseModel, Field
 
 from config import ADMIN_PASSWORD, TELEGRAM_CHANNEL_NAME, TELEGRAM_CHANNEL_URL, TELEGRAM_CONFIGURED
 
-from .database import connect_async
-from .footnotes import Footnote, attach_footnotes
+from ..database import connect_async
+from ..shared.footnotes import Footnote, attach_footnotes
 from .models import MOSCOW, NEWS_TEXT_MAX_LENGTH, NEWS_TITLE_MAX_LENGTH, NewsCard
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
-templates = Jinja2Templates(directory=Path(__file__).with_name("templates"))
+templates = Jinja2Templates(directory=Path(__file__).resolve().parents[1] / "frontend" / "templates")
 PAGE_SIZE = 12
 NEWS_NOT_FOUND = "Новость не найдена"
 FeedBeforeTime = Annotated[int | None, Query(ge=-(2**63), le=2**63 - 1)]

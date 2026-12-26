@@ -3,7 +3,7 @@
 import asyncio
 import logging
 
-from app.collection import run_once
+from app.backend.collection import run_once
 from config import LOG_LEVEL
 
 def main():

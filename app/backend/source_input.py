@@ -7,7 +7,7 @@ from bs4 import BeautifulSoup
 from trafilatura import extract
 
 from config import HTML_SOURCES, PLAYWRIGHT_SOURCES, RSS_EXCERPT_SOURCES, SOURCES, TELEGRAM_INPUT_CHANNELS
-from parser import FetchError, fetch_page, get_source_updates
+from .parser import FetchError, fetch_page, get_source_updates
 
 from .telegram_input import get_telegram_updates
 from .web_sources import article_date, browser_page, get_html_updates, structured_article

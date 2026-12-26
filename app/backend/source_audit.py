@@ -5,7 +5,7 @@ import json
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 
-from parser import FetchError
+from .parser import FetchError
 
 from .source_input import prepare_article, read_source, source_routes
 

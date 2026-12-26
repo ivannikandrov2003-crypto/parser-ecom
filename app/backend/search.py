@@ -7,8 +7,8 @@ from elasticsearch import ApiError, BadRequestError, NotFoundError, TransportErr
 
 from config import NEWS_DUPLICATE_MIN_MATCHES, NEWS_DUPLICATE_SCORE, NEWS_RETENTION_DAYS, NEWS_SEARCH_INDEX
 
-from .database import SEARCH_LOCK, try_lock_async
-from .news_quality import normalized_words
+from ..database import SEARCH_LOCK, try_lock_async
+from ..shared.news_quality import normalized_words
 
 logger = logging.getLogger(__name__)
 

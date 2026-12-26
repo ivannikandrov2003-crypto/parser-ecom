@@ -1,12 +1,12 @@
 # Системные промпты проекта
 
-В проекте ровно **один вызов языковой модели** — классификация и выжимка новостей через GigaChat в `app/gigachat_client.py` (`GigaChatClient.classify`). Все остальные тексты (посты в Telegram, email-дайджест, веб-лента) формируются детерминированными шаблонами без LLM — они перечислены в конце для полноты.
+В проекте ровно **один вызов языковой модели** — классификация и выжимка новостей через GigaChat в `app/ai/gigachat_client.py` (`GigaChatClient.classify`). Все остальные тексты (посты в Telegram, email-дайджест, веб-лента) формируются детерминированными шаблонами без LLM — они перечислены в конце для полноты.
 
 ## 1. Системный промпт классификации
 
-**Где:** `app/gigachat_client.py`, метод `GigaChatClient.classify` (строки ~136–181), в массиве `messages` с `"role": "system"`.
+**Где:** `app/ai/gigachat_client.py`, метод `GigaChatClient.classify` (строки ~136–181), в массиве `messages` с `"role": "system"`.
 
-**Когда используется:** AI-воркер (`app/ai_worker.py`) обрабатывает каждую запись `raw_news` — один запрос к GigaChat на статью. Модель `GigaChat-2` (Lite), `temperature=0.1`, `max_tokens=700`, строгая JSON-схема ответа `Classification {is_ecom, text, keywords}`.
+**Когда используется:** AI-воркер (`app/ai/ai_worker.py`) обрабатывает каждую запись `raw_news` — один запрос к GigaChat на статью. Модель `GigaChat-2` (Lite), `temperature=0.1`, `max_tokens=700`, строгая JSON-схема ответа `Classification {is_ecom, text, keywords}`.
 
 **Что делает:** один промпт решает сразу три задачи — отбирает e-commerce-материалы (`is_ecom`), пишет короткую выжимку для Telegram и выделяет ключевые фразы для дедупликации в Elasticsearch.
 
@@ -105,9 +105,9 @@
 
 | Шаблон | Где | Что делает |
 |---|---|---|
-| `format_post` | `app/telegram_worker.py` | Пост для Telegram: выжимка + «, — источник.» + сноски + «⚡️ канал». HTML-разметка, `parse_mode=HTML`, без превью ссылок |
-| `format_digest` | `app/email_worker.py` | HTML+text письмо-дайджест: список исходных новостей с заголовками, ссылками и полным текстом |
-| Лента и карточки | `app/routes.py`, `app/templates/index.html`, `app/models.py` | Отображение `news`⨝`raw_news`; `attach_footnotes` подставляет сноски в выжимку |
+| `format_post` | `app/backend/telegram_worker.py` | Пост для Telegram: выжимка + «, — источник.» + сноски + «⚡️ канал». HTML-разметка, `parse_mode=HTML`, без превью ссылок |
+| `format_digest` | `app/backend/email_worker.py` | HTML+text письмо-дайджест: список исходных новостей с заголовками, ссылками и полным текстом |
+| Лента и карточки | `app/backend/routes.py`, `app/frontend/templates/index.html`, `app/backend/models.py` | Отображение `news`⨝`raw_news`; `attach_footnotes` подставляет сноски в выжимку |
 
 ## Итог
 

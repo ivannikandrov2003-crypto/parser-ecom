@@ -10,10 +10,10 @@ from psycopg import Error
 from psycopg.types.json import Jsonb
 
 from config import LOG_LEVEL, REFRESH_INTERVAL_MINUTES
-from parser import FetchError
+from .parser import FetchError
 
-from .database import COLLECTION_LOCK, connect_async, try_lock_async
-from .footnotes import extract_footnotes
+from ..database import COLLECTION_LOCK, connect_async, try_lock_async
+from ..shared.footnotes import extract_footnotes
 from .source_input import prepare_article, read_source, source_routes
 
 logger = logging.getLogger(__name__)

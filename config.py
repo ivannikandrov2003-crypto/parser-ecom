@@ -37,13 +37,6 @@ TELEGRAM_CHANNEL_URL = (
     if fullmatch(r"[a-zA-Z0-9_]{1,32}", TELEGRAM_CHANNEL_USERNAME) else None
 )
 
-# ---------- GIGACHAT ----------
-GIGACHAT_CLIENT_ID = os.getenv("GIGACHAT_CLIENT_ID", "")
-GIGACHAT_CLIENT_SECRET = os.getenv("GIGACHAT_CLIENT_SECRET", "")
-GIGACHAT_SCOPE = os.getenv("GIGACHAT_SCOPE", "GIGACHAT_API_PERS")
-GIGACHAT_CA_BUNDLE = os.getenv("GIGACHAT_CA_BUNDLE", "")
-GIGACHAT_CHAT_MODEL = "GigaChat-2"  # Lite, обычная генерация текста.
-
 # ---------- ИСТОЧНИКИ RSS ----------
 SOURCES = {
     "Sostav": "https://www.sostav.ru/rss",
@@ -275,6 +268,4 @@ KEYWORDS = [
 NEWS_SEARCH_INDEX = os.getenv("NEWS_SEARCH_INDEX", "ecom-keywords-v1")
 NEWS_DUPLICATE_SCORE = float(os.getenv("NEWS_DUPLICATE_SCORE", "0.5"))
 NEWS_DUPLICATE_MIN_MATCHES = int(os.getenv("NEWS_DUPLICATE_MIN_MATCHES", "2"))
-NEWS_MAX_KEYWORDS = int(os.getenv("NEWS_MAX_KEYWORDS", "8"))
-AI_POLL_SECONDS = int(os.getenv("AI_POLL_SECONDS", "5"))
 NEWS_CLEANUP_INTERVAL_MINUTES = int(os.getenv("NEWS_CLEANUP_INTERVAL_MINUTES", "60"))

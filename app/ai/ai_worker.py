@@ -9,11 +9,12 @@ from elasticsearch import AsyncElasticsearch
 from psycopg import Error
 from psycopg.types.json import Jsonb
 
-from config import AI_POLL_SECONDS, ES_URL, LOG_LEVEL, NEWS_DUPLICATE_MIN_MATCHES, NEWS_MAX_KEYWORDS
+from config import ES_URL, LOG_LEVEL, NEWS_DUPLICATE_MIN_MATCHES
 
 from ..database import connect_async
 from ..backend.search import sync_next
 from .gigachat_client import GigaChatClient, GigaChatError, GigaChatResponseError
+from .settings import AI_POLL_SECONDS, NEWS_MAX_KEYWORDS
 
 logger = logging.getLogger(__name__)
 

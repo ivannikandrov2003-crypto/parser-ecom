@@ -27,7 +27,7 @@ PostgreSQL — единое хранилище и точка координац�
 
 ## Структура модулей
 
-- `app/ai/` — GigaChat-клиент, классификация и форматирование AI-результатов.
+- `app/ai/` — настройки (`settings.py`), промпты (`prompts.py`), GigaChat-клиент, классификация и форматирование AI-результатов.
 - `app/backend/` — FastAPI-приложение, админка, сбор источников, поиск/дедупликация и фоновые воркеры Telegram/email/cleanup.
 - `app/database/` — подключения к PostgreSQL и SQL-миграции.
 - `app/frontend/` — статические файлы и Jinja-шаблоны.
@@ -132,7 +132,7 @@ HTTP Basic (`ADMIN_USERNAME`/`ADMIN_PASSWORD`, `compare_digest`).
 2. `giga.classify(header, text, is_feed_excerpt)` — синхронный вызов GigaChat в `asyncio.to_thread` (`app/ai/gigachat_client.py`):
    - OAuth-токен кэшируется до истечения (`expires_at`), при 401 — один повтор со свежим токеном.
    - Модель `GigaChat-2` (Lite), `temperature=0.1`, строгая JSON-схема `Classification {is_ecom, text, keywords}`.
-   - Системный промпт: отбор e-commerce (3 случая `is_ecom=true`), выжимка для Telegram 80–300 знаков, 1–`NEWS_MAX_KEYWORDS` ключевых фраз. Подсказки тематики `_topic_hints` — совпадения `ECOM_TOPIC_KEYWORDS` в заголовке/тексте.
+   - Системный промпт (`app/ai/prompts.py`): отбор e-commerce (3 случая `is_ecom=true`), выжимка для Telegram 80–300 знаков, 1–`NEWS_MAX_KEYWORDS` ключевых фраз. Подсказки тематики `topic_hints` — совпадения `ECOM_TOPIC_KEYWORDS` в заголовке/тексте.
    - Временные ошибки (сеть, 408/429/5xx) — retry до 3 раз с backoff; 402 — ошибка лимита.
    - `GigaChatResponseError` (битый JSON, `finish_reason` length/blacklist/error) → `release_for_retry` с `classification_failures+1`; после порога — `classification_failed_at` («Требуют проверки» в админке).
 3. `save_classification` — `UPDATE raw_news SET is_ecom, keywords, ai_summary, checked = NOT is_ecom`, сброс claim и счётчиков ошибок. Для нерелевантных `checked=true` сразу — до news они не доходят.

@@ -1,5 +1,13 @@
 ARG APP_PYTHON_IMAGE=python:3.14-slim
-FROM ghcr.io/xtls/xray-core:26.11.9@sha256:9812e382e229e9ed63fd179bf1a4e3fe244c12ff3ae4fd8128745d79c87575ab AS xray
+# The upstream Xray binary embeds pion/dtls v3.1.5. Build with the patched module.
+FROM golang:1.27-bookworm@sha256:d545147393d9f53226bb60624f0f53a6173493c9d3eb456ec800e15b9152036e AS xray
+WORKDIR /src
+ADD --checksum=sha256:d5a47bed1b85e1cdfe3cb2f88a02e2db7144f0f8bee541d20b84fafa8fdf6c8d https://codeload.github.com/XTLS/Xray-core/tar.gz/refs/tags/v26.11.9 /tmp/xray.tar.gz
+RUN tar -xzf /tmp/xray.tar.gz --strip-components=1 \
+    && go get github.com/pion/dtls/v3@v3.1.16 \
+    && go mod verify \
+    && CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /usr/local/bin/xray ./main
+
 FROM ${APP_PYTHON_IMAGE}
 WORKDIR /opt/parser-ecom
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 TELEGRAM_VPN_MODE=off

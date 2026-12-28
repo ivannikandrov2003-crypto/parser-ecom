@@ -1,6 +1,6 @@
 services:
   telegram:
-    image: parser-ecom-telegram-vpn
+    image: ${TELEGRAM_VPN_IMAGE:-parser-ecom-telegram-vpn}
     build:
       dockerfile: Dockerfile.telegram-vpn
     cap_add:

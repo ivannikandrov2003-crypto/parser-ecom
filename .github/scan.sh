@@ -12,8 +12,10 @@ scan() {
     -v "$dir:/images:ro" -v "$cache:/cache" "$scanner" \
     image --input "/images/$image.tar" --scanners vuln --no-progress "$@"
 }
+status=0
 for image in app telegram-vpn; do
   docker save "parser-ci:$image" -o "$dir/$image.tar"
   scan --severity HIGH,CRITICAL --exit-code 0
-  scan --skip-db-update --severity CRITICAL --ignore-unfixed --exit-code 1
+  scan --skip-db-update --severity CRITICAL --ignore-unfixed --exit-code 1 || status=1
 done
+exit "$status"

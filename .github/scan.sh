@@ -7,12 +7,13 @@ dir=${1:?pass the output directory}
 mkdir -p "$dir"
 cache=$(mktemp -d)
 trap 'rm -rf "$cache"' EXIT
+scan() {
+  docker run --rm --user "$(id -u):$(id -g)" -e TRIVY_CACHE_DIR=/cache \
+    -v "$dir:/images:ro" -v "$cache:/cache" "$scanner" \
+    image --input "/images/$image.tar" --scanners vuln --no-progress "$@"
+}
 for image in app telegram-vpn; do
   docker save "parser-ci:$image" -o "$dir/$image.tar"
-  docker run --rm -v "$dir:/images:ro" -v "$cache:/root/.cache/trivy" "$scanner" \
-    image --input "/images/$image.tar" --scanners vuln --no-progress \
-    --severity HIGH,CRITICAL --exit-code 0
-  docker run --rm -v "$dir:/images:ro" -v "$cache:/root/.cache/trivy" "$scanner" \
-    image --input "/images/$image.tar" --scanners vuln --no-progress --skip-db-update \
-    --severity CRITICAL --ignore-unfixed --exit-code 1
+  scan --severity HIGH,CRITICAL --exit-code 0
+  scan --skip-db-update --severity CRITICAL --ignore-unfixed --exit-code 1
 done

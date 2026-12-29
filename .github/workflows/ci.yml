@@ -1,0 +1,144 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  merge_group:
+    types: [checks_requested]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  verify:
+    name: Build and test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      APP_IMAGE: parser-ci:app
+      TELEGRAM_VPN_IMAGE: parser-ci:telegram-vpn
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Lint Python and check formatting of changed files
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
+        run: |
+          python3 -m venv "$RUNNER_TEMP/quality"
+          source "$RUNNER_TEMP/quality/bin/activate"
+          python -m pip install ruff==0.17.8
+          bash .github/quality.sh "$BASE_SHA"
+
+      - name: Validate Compose configurations
+        run: |
+          docker compose config -q
+          docker compose -f docker-compose.yml -f docker-compose.local.yml config -q
+          docker compose -f docker-compose.yml -f docker-compose.vpn.yml config -q
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
+
+      - name: Build application
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
+        with:
+          context: .
+          load: true
+          tags: ${{ env.APP_IMAGE }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+          cache-from: type=gha,scope=app
+          cache-to: type=gha,scope=app,mode=max,ignore-error=true
+
+      - name: Run unit tests including Chromium
+        run: |
+          docker run --rm --init --shm-size=1g -e RUN_PLAYWRIGHT_TEST=1 \
+            -v "$PWD/tests:/opt/parser-ecom/tests:ro" "$APP_IMAGE" \
+            python -m unittest discover -s tests -v
+
+      - name: Check migrations and HTTP against PostgreSQL
+        run: bash .github/smoke.sh
+
+      - name: Build Telegram VPN worker
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
+        with:
+          context: .
+          file: Dockerfile.telegram-vpn
+          load: true
+          tags: ${{ env.TELEGRAM_VPN_IMAGE }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+          cache-from: type=gha,scope=telegram-vpn
+          cache-to: type=gha,scope=telegram-vpn,mode=max,ignore-error=true
+
+      - name: Check VPN binary
+        run: docker run --rm "$TELEGRAM_VPN_IMAGE" xray version
+
+      - name: Scan both images with Trivy
+        run: bash .github/scan.sh "$RUNNER_TEMP/images"
+
+      - name: Transfer verified images to the publisher
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: verified-images-${{ github.run_id }}
+          path: ${{ runner.temp }}/images/*.tar
+          if-no-files-found: error
+          retention-days: 1
+          overwrite: true
+
+  publish:
+    name: Publish to GHCR
+    needs: verify
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      app_image: ${{ steps.publish.outputs.app_image }}
+      telegram_vpn_image: ${{ steps.publish.outputs.telegram_vpn_image }}
+    env:
+      APP_IMAGE: parser-ci:app
+      TELEGRAM_VPN_IMAGE: parser-ci:telegram-vpn
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: verified-images-${{ github.run_id }}
+          path: ${{ runner.temp }}/images
+
+      - name: Load verified images
+        run: |
+          docker load -i "$RUNNER_TEMP/images/app.tar"
+          docker load -i "$RUNNER_TEMP/images/telegram-vpn.tar"
+
+      - name: Publish tested images to GHCR
+        id: publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          trap 'docker logout ghcr.io' EXIT
+          publish() {
+            local repo="ghcr.io/${GITHUB_REPOSITORY,,}-$2" ref
+            docker tag "$1" "$repo:$GITHUB_SHA"
+            docker push "$repo:$GITHUB_SHA"
+            ref=$(docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$repo:$GITHUB_SHA" |
+              grep -F "$repo@sha256:")
+            [[ "$ref" =~ ^[^[:space:]]+@sha256:[a-f0-9]{64}$ ]]
+            echo "$3=$ref" >> "$GITHUB_OUTPUT"
+            echo "- \`$repo:$GITHUB_SHA\` → \`$ref\`" >> "$GITHUB_STEP_SUMMARY"
+          }
+          publish "$APP_IMAGE" app app_image
+          publish "$TELEGRAM_VPN_IMAGE" telegram-vpn telegram_vpn_image

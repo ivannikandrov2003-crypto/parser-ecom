@@ -4,6 +4,12 @@
 
 Код разделён на модули внутри `app/`: `ai/` — GigaChat и AI-воркер, `backend/` — API, сбор и фоновые процессы, `database/` — PostgreSQL и миграции, `frontend/` — статика и шаблоны, `shared/` — общие доменные утилиты.
 
+## CI и деплой
+
+[GitHub Actions](.github/workflows/ci.yml) проверяет PR в `main` и изменения самой `main`. После успешных проверок в `main` CI публикует два Docker-образа в GHCR с полным SHA коммита. Деплой пока не подключён.
+
+[Инструкция для разработчика CD](docs/ci-cd.md) описывает выходы CI, настройку GitHub, локальную проверку, миграции и откат.
+
 ## Запуск веб-версии
 
 1. Запустите Docker и подготовьте `.env` по образцу `.env.example`. Для классификации заполните `GIGACHAT_CLIENT_ID`, `GIGACHAT_CLIENT_SECRET` и при необходимости `GIGACHAT_SCOPE`.

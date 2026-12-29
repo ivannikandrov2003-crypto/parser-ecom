@@ -3,7 +3,7 @@ x-app: &app-image
     context: .
     args:
       APP_PYTHON_IMAGE: ${APP_PYTHON_IMAGE:-python:3.14-slim}
-  image: parser-ecom-app
+  image: ${APP_IMAGE:-parser-ecom-app}
   init: true
   restart: unless-stopped
   stop_grace_period: 2m

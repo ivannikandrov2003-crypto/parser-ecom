@@ -38,6 +38,9 @@ jobs:
           python -m pip install ruff==0.17.8
           bash .github/quality.sh "$BASE_SHA"
 
+      - name: Test Docker push retries
+        run: bash .github/test-push-image.sh
+
       - name: Validate Compose configurations
         run: |
           docker compose config -q
@@ -112,6 +115,11 @@ jobs:
       APP_IMAGE: parser-ci:app
       TELEGRAM_VPN_IMAGE: parser-ci:telegram-vpn
     steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+          sparse-checkout: .github
+
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: verified-images-${{ github.run_id }}
@@ -128,12 +136,13 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
+          source .github/push-image.sh
           echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           trap 'docker logout ghcr.io' EXIT
           publish() {
             local repo="ghcr.io/${GITHUB_REPOSITORY,,}-$2" ref
             docker tag "$1" "$repo:$GITHUB_SHA"
-            docker push "$repo:$GITHUB_SHA"
+            push_image "$repo:$GITHUB_SHA"
             ref=$(docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$repo:$GITHUB_SHA" |
               grep -F "$repo@sha256:")
             [[ "$ref" =~ ^[^[:space:]]+@sha256:[a-f0-9]{64}$ ]]

@@ -214,3 +214,10 @@ __marimo__/
 /vpn/*
 
 !/vpn/profiles.example.json
+
+.DS_Store
+/app/news.csv
+/data/
+/output/*
+!/output/system_prompt.md
+*.dump

@@ -13,6 +13,7 @@ from psycopg import Error
 from config import ADMIN_PASSWORD, ES_URL, LOG_LEVEL
 
 from .routes import router
+from .longread_routes import router as articles
 
 logging.basicConfig(level=LOG_LEVEL)
 logger = logging.getLogger(__name__)
@@ -31,6 +32,7 @@ async def lifespan(app):
 app = FastAPI(title="Новости e-commerce", lifespan=lifespan)
 app.mount("/static", StaticFiles(directory=Path(__file__).resolve().parents[1] / "frontend" / "static"), name="static")
 app.include_router(router)
+app.include_router(articles)
 if ADMIN_PASSWORD:
     app.mount("/admin", admin_app, name="admin")
 

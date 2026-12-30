@@ -1,10 +1,10 @@
 <header class="site-header" id="top">
     <div class="layout brand-row">
-        <h1><a class="brand" href="{{ feed_url }}" aria-label="Маржа медиа">
+        {% if not article %}<h1>{% endif %}<a class="brand" href="{{ feed_url }}" aria-label="Маржа медиа">
             <svg width="37" height="36" viewBox="0 0 37 36" aria-hidden="true" fill="currentColor">
                 <path d="M8 3H37L33 11H4ZM4 14H30L26 22H0ZM4 25H23L19 33H0Z"/>
             </svg>Маржа<span>&nbsp;медиа</span>
-        </a></h1>
+        </a>{% if not article %}</h1>{% endif %}
         <p>Новости электронной торговли</p>
         <div class="header-tools">
             {% if channel_url %}

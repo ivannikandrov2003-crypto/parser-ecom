@@ -16,3 +16,8 @@
 **/*.pem
 **/*.log
 **/.DS_Store
+
+!output/
+output/*
+!output/system_prompt.md
+app/news.csv

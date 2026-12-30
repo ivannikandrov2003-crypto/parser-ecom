@@ -113,23 +113,41 @@ class GigaChatClient:
         """Закрывает HTTP-сессию клиента."""
         self._session.close()
 
-    def complete(self, system: str, message: str, max_tokens: int = 1800, temperature: float = 0.4) -> str:
-        response = self._authorized_post("chat/completions", {
-            "model": GIGACHAT_CHAT_MODEL,
+    def complete(
+        self,
+        system: str,
+        message: str,
+        max_tokens: int = 1800,
+        temperature: float = 0.4,
+        *,
+        model=GIGACHAT_CHAT_MODEL,
+        schema=None,
+        usage=None,
+    ) -> str:
+        payload = {
+            "model": model,
             "messages": [{"role": "system", "content": system}, {"role": "user", "content": message}],
             "temperature": temperature,
             "max_tokens": max_tokens,
-        })
+        }
+        if schema:
+            payload["response_format"] = {"type": "json_schema", "schema": schema, "strict": True}
+        response = self._authorized_post("chat/completions", payload)
+        if usage is not None:
+            for field in ("prompt_tokens", "completion_tokens"):
+                usage[field] += int((response.get("usage") or {}).get(field, 0))
         try:
             choice = response["choices"][0]
             content = choice["message"]["content"]
             if choice["finish_reason"] == "stop" and isinstance(content, str) and content.strip():
                 return content.strip()
-        except (KeyError, TypeError, IndexError):
+        except KeyError, TypeError, IndexError:
             pass
         raise GigaChatResponseError("GigaChat не вернул законченный текст")
 
-    def classify(self, title: str, text: str, *, is_feed_excerpt: bool = False, system: str | None = None) -> Classification:
+    def classify(
+        self, title: str, text: str, *, is_feed_excerpt: bool = False, system: str | None = None
+    ) -> Classification:
         feedback = ""
         for _ in range(2):
             result = self._classify(title, text, is_feed_excerpt, feedback, system=system)
@@ -161,7 +179,7 @@ class GigaChatClient:
         )
         try:
             choice = response["choices"][0]
-        except (KeyError, IndexError, TypeError):
+        except KeyError, IndexError, TypeError:
             choice = None
         if not isinstance(choice, dict):
             raise GigaChatResponseError("Ответ GigaChat не содержит классификацию")
@@ -172,8 +190,7 @@ class GigaChatClient:
         usage = response.get("usage")
         total_tokens = usage.get("total_tokens") if isinstance(usage, dict) else None
         diagnostics = (
-            f"finish_reason={finish_reason}, "
-            f"total_tokens={total_tokens if type(total_tokens) is int else 'unknown'}"
+            f"finish_reason={finish_reason}, total_tokens={total_tokens if type(total_tokens) is int else 'unknown'}"
         )
         if finish_reason in ("length", "blacklist", "error"):
             raise GigaChatResponseError(f"GigaChat прервал генерацию ({diagnostics})")
@@ -189,7 +206,7 @@ class GigaChatClient:
             raise GigaChatResponseError(
                 f"GigaChat вернул некорректную классификацию ({reasons}, {diagnostics})"
             ) from None
-        except (KeyError, TypeError):
+        except KeyError, TypeError:
             raise GigaChatResponseError(f"Ответ GigaChat не содержит классификацию ({diagnostics})") from None
 
     def _get_token(self, rejected_token: str | None = None) -> str:
@@ -203,9 +220,7 @@ class GigaChatClient:
                 return self._access_token
 
             self._access_token = ""
-            response = self._post(
-                OAUTH_URL, f"Basic {self._basic_token}", form={"scope": GIGACHAT_SCOPE}
-            )
+            response = self._post(OAUTH_URL, f"Basic {self._basic_token}", form={"scope": GIGACHAT_SCOPE})
             token = response.get("access_token")
             expires_at = response.get("expires_at")
             if not isinstance(token, str) or not token.strip() or type(expires_at) is not int:
@@ -264,7 +279,7 @@ class GigaChatClient:
             )
         except requests.exceptions.SSLError:
             raise GigaChatError("Не удалось проверить TLS GigaChat. Проверьте GIGACHAT_CA_BUNDLE") from None
-        except (requests.Timeout, requests.ConnectionError):
+        except requests.Timeout, requests.ConnectionError:
             raise _TemporaryGigaChatError(f"Сетевой сбой при запросе GigaChat к {url}") from None
         except requests.RequestException:
             raise GigaChatError(f"Не удалось отправить запрос GigaChat к {url}") from None

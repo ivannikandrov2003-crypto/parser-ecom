@@ -1,0 +1,114 @@
+# Одна группа равнозначных написаний на строку.
+ozon, озон, озона, озону, озоном, озоне
+wildberries, вайлдберриз, вайлдберрис, валберис, валбериз, вайлдбериз, вб, wb
+avito, авито
+yandex, яндекс, яндекса, яндексе, яндексом
+яндекс маркет, yandex market, яндексмаркет, яндекс маркета, яндекс маркете
+яндекс лавка, yandex lavka, яндекславка
+яндекс еда, yandex eats, яндекседа
+aliexpress, алиэкспресс, алиэкспрес, али экспресс
+lamoda, ламода, ламоде
+megamarket, мегамаркет, сбермегамаркет
+amazon, амазон
+ebay, ибей
+shopify, шопифай
+alibaba, алибаба
+taobao, таобао
+shein, шейн
+jd.com, джей ди
+etsy, этси
+walmart, волмарт, уолмарт
+flipkart, флипкарт
+rakuten, ракутен
+zalando, заландо
+farfetch, фарфетч
+asos, асос
+joom, джум
+kazanexpress, казаньэкспресс, казань экспресс
+детский мир, детмир
+спортмастер, sportmaster
+вкусвилл, vkusvill, вкус вилл
+перекресток, perekrestok
+пятерочка, pyaterochka
+ашан, auchan
+лента, lenta
+магнит, magnit
+metro cash and carry, метро кэш энд керри
+x5, икс5, икс 5
+fix price, фикс прайс, fixprice, фикспрайс
+светофор, svetofor
+самокат, samokat
+kuper, купер, сбермаркет
+деливери клуб, delivery club
+dodo pizza, додо пицца
+dns, днс
+м видео, мвидео, mvideo, m.video
+эльдорадо, eldorado
+ситилинк, citilink
+леруа мерлен, leroy merlin, лемана про, lemana pro
+икеа, ikea
+золотое яблоко, gold apple
+рив гош, rive gauche
+летуаль, л этуаль, l etoile
+сбер, сбербанк, sber, sberbank, сбера, сбербанка
+т банк, тбанк, тинькофф, tinkoff, t bank, tbank
+альфа банк, альфабанк, alfa bank
+втб, vtb
+газпромбанк, gazprombank
+райффайзенбанк, raiffeisenbank
+юкасса, yookassa, ю касса
+юмани, yoomoney
+киви, qiwi
+сбп, система быстрых платежей
+цб, центробанк, банк россии, цб рф
+фас, федеральная антимонопольная служба
+фнс, федеральная налоговая служба
+роскомнадзор, ркн
+почта россии, russian post
+сдэк, cdek, сдек
+боксберри, boxberry
+дпд, dpd
+dhl, ди эйч эл
+fedex, федекс
+pickpoint, пикпоинт
+пэк, первая экспедиционная компания
+google, гугл
+apple, эппл, эпл
+microsoft, майкрософт
+samsung, самсунг
+xiaomi, сяоми, ксиаоми
+huawei, хуавей
+honor, хонор
+iphone, айфон
+android, андроид
+telegram, телеграм, телеграмм, тг
+whatsapp, ватсап, вотсап
+вконтакте, вк, vk, vkontakte
+youtube, ютуб, ютюб
+tiktok, тикток, тик ток
+facebook, фейсбук
+instagram, инстаграм
+openai, опенаи
+chatgpt, чатгпт, чат gpt
+gigachat, гигачат
+ии, искусственный интеллект, ai, artificial intelligence
+нейросеть, нейронная сеть
+машинное обучение, machine learning
+пвз, пункт выдачи заказов, пункт выдачи, пункты выдачи заказов, пункты выдачи
+ecommerce, ecom, e commerce, e com, электронная коммерция, электронная торговля, онлайн торговля
+маркетплейс, marketplace, маркет плейс, маркетплейсы
+ритейл, ретейл, retail
+ритейлер, ретейлер, retailer
+селлер, seller
+фулфилмент, фулфиллмент, fulfillment, fulfilment
+даркстор, dark store, darkstore
+постамат, почтомат, постомат
+распределительный центр, рц
+ндс, налог на добавленную стоимость
+кешбэк, кэшбэк, кешбек, cashback
+бнпл, bnpl, buy now pay later
+qr код, куар код, qr code
+b2b, би ту би
+b2c, би ту си
+реклама на маркетплейсах, marketplace advertising
+ритейл медиа, retail media, ретейл медиа

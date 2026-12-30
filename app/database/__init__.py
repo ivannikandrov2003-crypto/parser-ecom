@@ -14,6 +14,7 @@ from ..shared.footnotes import extract_footnotes
 COLLECTION_LOCK = 51001
 SEARCH_LOCK = 51002
 MIGRATION_LOCK = 51003
+FEED_SEARCH_LOCK = 51004
 
 
 def connect():

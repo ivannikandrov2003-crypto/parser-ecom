@@ -17,6 +17,7 @@ from config import ADMIN_PASSWORD, TELEGRAM_CHANNEL_NAME, TELEGRAM_CHANNEL_URL, 
 
 from ..database import connect_async
 from ..shared.footnotes import Footnote, attach_footnotes
+from .feed_search import fallback_filter, search_ids
 from .models import MOSCOW, NEWS_TEXT_MAX_LENGTH, NEWS_TITLE_MAX_LENGTH, NewsCard
 
 logger = logging.getLogger(__name__)
@@ -81,8 +82,13 @@ async def news_feed(
 
 
 async def render_feed(
-    request: Request, before_time: int | None, before_url: str | None, *,
-    editable: bool = False, news_id: int | None = None, search: str = "",
+    request: Request,
+    before_time: int | None,
+    before_url: str | None,
+    *,
+    editable: bool = False,
+    news_id: int | None = None,
+    search: str = "",
 ) -> HTMLResponse:
     if (before_time is None) != (before_url is None):
         raise HTTPException(422, "Для перехода нужны дата и URL последней статьи")
@@ -90,7 +96,7 @@ async def render_feed(
     if before_time is not None:
         try:
             position = datetime.fromtimestamp(before_time / 1000, timezone.utc)
-        except (OverflowError, OSError, ValueError):
+        except OverflowError, OSError, ValueError:
             raise HTTPException(422, "Дата вне допустимого диапазона") from None
 
     error_message = None
@@ -103,12 +109,19 @@ async def render_feed(
                 sql += " AND n.id = %s"
                 params.append(news_id)
             if search:
-                # Interactive search must also fold Cyrillic in databases using the C locale.
-                sql += """
-                    AND (strpos(lower(n.text COLLATE "und-x-icu"), %s) > 0
-                         OR strpos(lower(r.source_name COLLATE "und-x-icu"), %s) > 0)
-                """
-                params.extend([search.lower(), search.lower()])
+                elastic = getattr(request.app.state, "feed_search", None)
+                ids = None
+                if elastic is not None:
+                    pending = await db.execute("SELECT 1 FROM feed_search_queue LIMIT 1")
+                    if not await pending.fetchone():
+                        ids = await search_ids(elastic, search, before_time, before_url, PAGE_SIZE + 1)
+                if ids is None:
+                    clause, values = fallback_filter(search)
+                    sql += clause
+                    params.extend(values)
+                else:
+                    sql += " AND n.id = ANY(%s)"
+                    params.append(ids)
             if position is not None and news_id is None:
                 sql += " AND (r.published_at < %s OR (r.published_at = %s AND r.source > %s))"
                 params.extend([position, position, before_url])
@@ -138,24 +151,35 @@ async def render_feed(
     cards = []
     for row in rows[:page_size]:
         rendered = render_news(row)
-        cards.append(NewsCard(
-            id=row["id"], likes=row["likes"], dislikes=row["dislikes"],
-            url=row["source"], title=row["header"], source=row["source_name"],
-            published_at=row["published_at"], summary=rendered["text"], is_feed_excerpt=row["is_feed_excerpt"],
-            footnotes=rendered["footnotes"], edit_text=row["text"] if editable else None,
-            edit_version=str(row["edit_version"]) if editable else None,
-        ))
+        cards.append(
+            NewsCard(
+                id=row["id"],
+                likes=row["likes"],
+                dislikes=row["dislikes"],
+                url=row["source"],
+                title=row["header"],
+                source=row["source_name"],
+                published_at=row["published_at"],
+                summary=rendered["text"],
+                is_feed_excerpt=row["is_feed_excerpt"],
+                footnotes=rendered["footnotes"],
+                edit_text=row["text"] if editable else None,
+                edit_version=str(row["edit_version"]) if editable else None,
+            )
+        )
     feed_url = request.url_for("admin:editorial_feed" if editable else "news_feed").path
     filters = {"q": search} if search else {}
     results_url = f"{feed_url}?{urlencode(filters)}" if filters else feed_url
     next_url = None
     if len(rows) > page_size:
         last = rows[page_size - 1]
-        query = urlencode({
-            **filters,
-            "before_time": round(last["published_at"].timestamp() * 1000),
-            "before_url": last["source"],
-        })
+        query = urlencode(
+            {
+                **filters,
+                "before_time": round(last["published_at"].timestamp() * 1000),
+                "before_url": last["source"],
+            }
+        )
         next_url = f"{feed_url}?{query}"
 
     return templates.TemplateResponse(
@@ -257,8 +281,11 @@ async def react_to_news(news_id: int, vote: ReactionInput, request: Request):
         cursor = await db.execute(
             """UPDATE news SET likes = likes + %s, dislikes = dislikes + %s
                WHERE id = %s RETURNING likes, dislikes""",
-            ((vote.reaction == "like") - (previous == "like"),
-             (vote.reaction == "dislike") - (previous == "dislike"), news_id),
+            (
+                (vote.reaction == "like") - (previous == "like"),
+                (vote.reaction == "dislike") - (previous == "dislike"),
+                news_id,
+            ),
         )
         return await cursor.fetchone()
 

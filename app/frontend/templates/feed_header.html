@@ -23,21 +23,8 @@
         </div>
     </div>
     <form class="layout feed-search" id="feed-search" role="search" action="{{ feed_url }}"{% if not search %} hidden{% endif %}>
-        <input type="search" name="q" maxlength="200" aria-label="Поиск по тексту или источнику"
-               placeholder="Текст или источник" value="{{ search }}">
+        <input type="search" name="q" maxlength="200" aria-label="Поиск по бренду, теме или источнику"
+               placeholder="Бренд, тема или источник" value="{{ search }}">
         <button type="submit" class="button">Найти</button>
     </form>
-    {% if not single_post %}
-    <nav class="topics" aria-label="Рубрики" hidden>
-        <div class="layout topic-list">
-            <button type="button" data-topic="" aria-pressed="true">
-                <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
-                Все новости
-            </button>
-            {% for topic in ['Маркетплейсы', 'Ритейл', 'Логистика', 'Финтех', 'Технологии', 'Законодательство'] %}
-            <button type="button" data-topic="{{ topic }}" aria-pressed="false" aria-controls="topic-feed"><span aria-hidden="true">#</span>{{ topic }}</button>
-            {% endfor %}
-        </div>
-    </nav>
-    {% endif %}
 </header>

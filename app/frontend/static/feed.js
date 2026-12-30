@@ -211,69 +211,6 @@ if (searchButton) {
     });
 }
 
-const topics = document.querySelector(".topics");
-if (topics) {
-    const buttons = topics.querySelectorAll("[data-topic]");
-    const panel = document.querySelector("#topic-feed");
-    const title = document.querySelector("#topic-title");
-    const links = document.querySelectorAll(".refresh-feed, .pagination a");
-
-    const primary = document.querySelector(".primary-feed");
-    const motion = matchMedia("(min-width: 52rem) and (prefers-reduced-motion: no-preference)");
-
-    function selectTopic(topic) {
-        for (const button of buttons) {
-            button.setAttribute("aria-pressed", String(button.dataset.topic === topic));
-        }
-        panel.hidden = !topic;
-        title.textContent = topic;
-        for (const link of links) {
-            const url = new URL(link.href);
-            if (topic) url.searchParams.set("topic", topic);
-            else url.searchParams.delete("topic");
-            link.href = url.href;
-        }
-    }
-
-    function changeTopic(topic) {
-        const url = new URL(location.href);
-        if (topic) url.searchParams.set("topic", topic);
-        else url.searchParams.delete("topic");
-        history.replaceState(null, "", url);
-        const previousLeft = primary.getBoundingClientRect().left;
-        const opening = panel.hidden && topic;
-        selectTopic(topic);
-        if (motion.matches) {
-            const offset = previousLeft - primary.getBoundingClientRect().left;
-            if (offset) {
-                primary.animate([{ transform: `translateX(${offset}px)` }, { transform: "none" }],
-                    { duration: 240, easing: "ease-out" });
-            }
-            if (topic) {
-                panel.animate([{ opacity: 0 }, { opacity: 1 }],
-                    { duration: 160, delay: opening ? 120 : 0, fill: "backwards" });
-            }
-        }
-    }
-
-    topics.hidden = false;
-    const initial = new URL(location.href).searchParams.get("topic");
-    for (const button of buttons) {
-        const topic = button.dataset.topic;
-        if (initial === topic) {
-            selectTopic(topic);
-            button.parentElement.scrollLeft = button.offsetLeft - button.parentElement.offsetLeft;
-        }
-        button.addEventListener("click", () => {
-            changeTopic(button.getAttribute("aria-pressed") === "true" ? "" : topic);
-        });
-    }
-    panel.querySelector("[data-close-topic]").addEventListener("click", () => {
-        changeTopic("");
-        buttons[0].focus();
-    });
-}
-
 function initCards(root) {
     root.querySelectorAll("[data-reactions]").forEach(initReactions);
     root.querySelectorAll("[data-events]").forEach(initSource);

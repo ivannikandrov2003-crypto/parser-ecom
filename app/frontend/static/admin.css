@@ -3,7 +3,14 @@
 .admin a { text-underline-offset: .18em; }
 .public-link { font-size: 1rem; text-decoration: none; }
 .public-link:hover, .admin-nav a:hover { text-decoration: underline; }
-.admin-nav { display: flex; justify-content: center; gap: clamp(.85rem, 5vw, 3.5rem); border-top: 1px solid var(--line); }
+/* Equal tracks keep the middle label on the page axis regardless of text width. */
+.admin-nav {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 10.5rem));
+    justify-content: center;
+    justify-items: center;
+    border-top: 1px solid var(--line);
+}
 .admin-nav a {
     padding: .8rem 0 .65rem;
     color: var(--muted);
@@ -21,7 +28,7 @@
     letter-spacing: -.015em;
 }
 .admin-main > .admin-section + .admin-section { margin-top: 2rem; }
-.admin-section__heading, .admin-items li, .editor-tools, .ratio {
+.admin-section__heading, .editor-tools, .ratio {
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -74,7 +81,22 @@
 .admin-items, .ranking { list-style: none; margin: 0; padding: 0; }
 .admin-items li, .ranking li { padding-block: 1.1rem; line-height: 1.35; }
 .admin-items li + li, .ranking li + li { border-top: 1px solid var(--line); }
-.admin-items .button { flex-shrink: 0; }
+.admin-items li {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) max-content max-content;
+    align-items: start;
+    column-gap: 1rem;
+}
+.admin-items .recent-copy { min-width: 0; }
+.admin-items .read-analysis { grid-column: 2; grid-row: 1; min-height: 2.5rem; align-items: center; }
+.admin-items .button {
+    grid-column: 3;
+    grid-row: 1;
+    justify-self: end;
+    width: 8.5rem;
+    white-space: nowrap;
+    overflow-wrap: normal;
+}
 .admin .status[data-state], .longread-editor [role=status]:not(:empty) {
     background: var(--tint); color: var(--ink); border: 0; border-radius: 0; border-left: 2px solid var(--ink);
     padding: .8rem 1rem; font-size: 1rem; line-height: 1.45;
@@ -113,7 +135,19 @@
     .admin-stats, .metrics { grid-template-columns: repeat(2, minmax(0,1fr)); row-gap: 1.25rem; }
     .admin-stats div:nth-child(odd), .metrics a:nth-child(odd) { border: 0; padding-left: 0; }
     .admin-stats div:nth-child(even), .metrics a:nth-child(even) { padding-right: 0; }
-    .admin-items li { align-items: start; flex-direction: column; }
+    .admin-items li { grid-template-columns: minmax(0, 1fr) max-content; column-gap: .75rem; }
+    .admin-items .button { grid-column: 2; }
+    .admin-items .recent-copy { display: contents; }
+    .admin-items .recent-copy strong { grid-column: 1; grid-row: 1; }
+    .admin-items .recent-copy p { grid-column: 1 / -1; }
+    .admin-items .read-analysis {
+        grid-column: 1 / -1;
+        grid-row: auto;
+        min-height: 0;
+        padding-top: .55rem;
+        flex-flow: row wrap;
+        align-items: baseline;
+    }
     .admin-main, .longread-editor { padding-top: 1.35rem; }
     .admin .header-tools { flex-shrink: 0; }
     .public-link span { display: none; }
@@ -123,25 +157,24 @@
     .admin .reactions { margin-left: 0; }
     .admin .reactions .reaction { padding-inline: .5rem; }
     .admin .layout { width: calc(100% - 2rem); }
+    .admin-items .button { width: 7.25rem; }
+    .admin-items .recent-copy strong { font-size: 1.1rem; }
     .admin .news-card__actions { gap: .5rem; }
-    .admin-nav { gap: 4vw; }
     .admin .button { padding-inline: .65rem; }
 }
 
-.recent-actions { display: flex; align-items: center; flex: none; gap: 1.25rem; }
 .admin .read-analysis { margin: 0; white-space: nowrap; gap: .65rem; }
 .admin .read-analysis a { text-underline-offset: .22em; }
 .admin .news-card__actions .read-analysis { margin-right: .65rem; }
 @media (max-width: 46rem) {
-    .admin .read-analysis { flex-direction: column; gap: .15rem; }
+    .admin .news-card__actions .read-analysis { flex-direction: column; gap: .15rem; }
     .admin .read-analysis span { font-size: .82rem; }
 }
 @media (max-width: 27rem) {
     .admin .news-card__actions .read-analysis { margin-right: 0; }
     .admin .read-analysis span { font-size: .76rem; }
-    .recent-actions { gap: .7rem; }
 }
-.recent-actions .button, .admin .news-card__actions .button { white-space: nowrap; }
+.admin .news-card__actions .button { white-space: nowrap; }
 .admin .news-card__actions .reaction { min-height: 2.5rem; }
 .admin .compact-action svg { display: none; }
 .admin .compact-action[aria-expanded=true], .admin .compact-action:focus-visible { background: var(--tint); border-color: var(--ink); }

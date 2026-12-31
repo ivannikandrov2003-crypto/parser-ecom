@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Обзор · Админ-панель</title>
     <link rel="stylesheet" href="/static/feed.css">
-    <link rel="stylesheet" href="/static/admin.css">
+    <link rel="stylesheet" href="/static/admin.css?v=3">
     {% set busy = stats.state in ("queued", "running") %}
     {% if busy %}<meta http-equiv="refresh" content="5">{% endif %}
     <script defer src="/static/feed.js"></script>
@@ -52,16 +52,14 @@
             <ul class="admin-items">
                 {% for news in recent_news %}
                 <li>
-                    <div>
+                    <div class="recent-copy">
                         <strong>{{ news.header }}</strong>
                         <p><a href="{{ news.source }}" rel="noopener noreferrer" target="_blank">{{ news.source_name }} ↗</a>
                         · <time>{{ news.published_at.astimezone(moscow).strftime("%d.%m.%Y в %H:%M МСК") }}</time>
                         · Лайки {{ news.likes }} · Дизлайки {{ news.dislikes }}</p>
                     </div>
-                    <div class="recent-actions">
-                        {% with item=news, editable=true %}{% include "read_analysis.html" %}{% endwith %}
-                        <a class="button button--secondary" href="{{ url_for('admin:editorial_feed').path }}?news_id={{ news.id }}">Редактировать</a>
-                    </div>
+                    {% with item=news, editable=true %}{% include "read_analysis.html" %}{% endwith %}
+                    <a class="button button--secondary" href="{{ url_for('admin:editorial_feed').path }}?news_id={{ news.id }}">Редактировать</a>
                 </li>
                 {% else %}
                 <li>После обработки здесь появятся последние публикации.</li>

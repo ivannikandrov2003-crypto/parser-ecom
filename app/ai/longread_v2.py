@@ -211,7 +211,7 @@ async def compose(db, elastic, client, story, usage: Counter, budget, top_k):
     maximum = (high // count - 90) // 2
 
     class Paragraphs(Strict):
-        paragraphs: list[Annotated[str, Field(min_length=60, max_length=maximum + 80)]] = Field(
+        paragraphs: list[Annotated[str, Field(min_length=minimum, max_length=maximum + 80)]] = Field(
             min_length=2, max_length=2
         )
 
@@ -223,7 +223,7 @@ async def compose(db, elastic, client, story, usage: Counter, budget, top_k):
         dict(
             style_only=sample["sample"],
             plan=briefs,
-            target_average_paragraph_length=[minimum, maximum],
+            paragraph_length=[minimum, maximum],
             allowed_numbers=[sorted(numbers(context)) for context in contexts[1:]],
             topic=primary["title"],
         ),

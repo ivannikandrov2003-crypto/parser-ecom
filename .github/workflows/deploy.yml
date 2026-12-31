@@ -1,0 +1,140 @@
+name: Deploy
+
+on:
+  workflow_call:
+    inputs:
+      revision:
+        required: true
+        type: string
+      app_image:
+        required: true
+        type: string
+      telegram_vpn_image:
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    name: Deploy to production
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    environment: production
+    concurrency:
+      group: production-deploy
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          ref: ${{ inputs.revision }}
+
+      - name: Skip stale revisions
+        id: freshness
+        env:
+          REVISION: ${{ inputs.revision }}
+        run: |
+          set -euo pipefail
+          git fetch --no-tags origin main
+          tip=$(git rev-parse origin/main)
+          if [[ "$tip" != "$REVISION" ]]; then
+            echo "Skipping deploy of $REVISION because main is now $tip"
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Check deploy settings
+        if: steps.freshness.outputs.skip != 'true'
+        env:
+          REVISION: ${{ inputs.revision }}
+          APP_IMAGE: ${{ inputs.app_image }}
+          TELEGRAM_VPN_IMAGE: ${{ inputs.telegram_vpn_image }}
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_USER: ${{ secrets.SSH_USER }}
+          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+          SSH_KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}
+          DEPLOY_PATH: ${{ secrets.DEPLOY_PATH }}
+        run: |
+          set -euo pipefail
+          missing=()
+          for name in SSH_HOST SSH_USER SSH_PRIVATE_KEY SSH_KNOWN_HOSTS DEPLOY_PATH; do
+            if [[ -z "${!name}" ]]; then
+              missing+=("$name")
+            fi
+          done
+          if ((${#missing[@]})); then
+            echo "Missing GitHub Environment production secrets: ${missing[*]}" >&2
+            exit 1
+          fi
+          [[ "$REVISION" =~ ^[a-f0-9]{40}$ ]]
+          [[ "$APP_IMAGE" =~ ^ghcr\.io/[a-z0-9._/-]+@sha256:[a-f0-9]{64}$ ]]
+          [[ "$TELEGRAM_VPN_IMAGE" =~ ^ghcr\.io/[a-z0-9._/-]+@sha256:[a-f0-9]{64}$ ]]
+          [[ "$DEPLOY_PATH" == /* ]]
+          [[ "$DEPLOY_PATH" != *$'\n'* && "$DEPLOY_PATH" != *' '* ]]
+
+      - name: Configure SSH
+        if: steps.freshness.outputs.skip != 'true'
+        env:
+          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+          SSH_KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          install -m 700 -d "$HOME/.ssh"
+          printf '%s\n' "$SSH_PRIVATE_KEY" > "$HOME/.ssh/deploy_key"
+          chmod 600 "$HOME/.ssh/deploy_key"
+          printf '%s\n' "$SSH_KNOWN_HOSTS" > "$HOME/.ssh/known_hosts"
+          chmod 644 "$HOME/.ssh/known_hosts"
+
+      - name: Copy release files and deploy
+        if: steps.freshness.outputs.skip != 'true'
+        env:
+          REVISION: ${{ inputs.revision }}
+          APP_IMAGE: ${{ inputs.app_image }}
+          TELEGRAM_VPN_IMAGE: ${{ inputs.telegram_vpn_image }}
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_USER: ${{ secrets.SSH_USER }}
+          DEPLOY_PATH: ${{ secrets.DEPLOY_PATH }}
+          COMPOSE_PROJECT_NAME: ${{ vars.COMPOSE_PROJECT_NAME }}
+          DEPLOY_USE_VPN: ${{ vars.DEPLOY_USE_VPN }}
+          SSH_PORT: ${{ vars.SSH_PORT }}
+          GHCR_USERNAME: ${{ secrets.GHCR_USERNAME }}
+          GHCR_TOKEN: ${{ secrets.GHCR_TOKEN }}
+        run: |
+          set -euo pipefail
+          SSH_PORT=${SSH_PORT:-22}
+          DEPLOY_USE_VPN=${DEPLOY_USE_VPN:-false}
+          ssh_opts=(-i "$HOME/.ssh/deploy_key" -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -p "$SSH_PORT")
+          scp_opts=(-i "$HOME/.ssh/deploy_key" -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -P "$SSH_PORT")
+          remote="${SSH_USER}@${SSH_HOST}"
+          incoming="$DEPLOY_PATH/releases/incoming"
+          ssh "${ssh_opts[@]}" "$remote" "mkdir -p $(printf '%q' "$incoming")/docker"
+          scp "${scp_opts[@]}" docker-compose.yml docker-compose.vpn.yml "$remote:$incoming/"
+          scp "${scp_opts[@]}" docker/postgres-roles.sql "$remote:$incoming/docker/postgres-roles.sql"
+          scp "${scp_opts[@]}" .github/deploy-remote.sh "$remote:$DEPLOY_PATH/deploy-remote.sh"
+          ssh "${ssh_opts[@]}" "$remote" "chmod 700 $(printf '%q' "$DEPLOY_PATH")/deploy-remote.sh"
+          if [[ -n "${GHCR_USERNAME}" && -n "${GHCR_TOKEN}" ]]; then
+            printf '%s' "$GHCR_TOKEN" | ssh "${ssh_opts[@]}" "$remote" \
+              "umask 077; cat > $(printf '%q' "$DEPLOY_PATH")/.ghcr-token"
+          fi
+          remote_env=(
+            "DEPLOY_PATH=$(printf '%q' "$DEPLOY_PATH")"
+            "REVISION=$(printf '%q' "$REVISION")"
+            "APP_IMAGE=$(printf '%q' "$APP_IMAGE")"
+            "TELEGRAM_VPN_IMAGE=$(printf '%q' "$TELEGRAM_VPN_IMAGE")"
+            "DEPLOY_USE_VPN=$(printf '%q' "$DEPLOY_USE_VPN")"
+          )
+          if [[ -n "${COMPOSE_PROJECT_NAME}" ]]; then
+            remote_env+=("COMPOSE_PROJECT_NAME=$(printf '%q' "$COMPOSE_PROJECT_NAME")")
+          fi
+          if [[ -n "${GHCR_USERNAME}" ]]; then
+            remote_env+=("GHCR_USERNAME=$(printf '%q' "$GHCR_USERNAME")")
+          fi
+          ssh "${ssh_opts[@]}" "$remote" "${remote_env[*]} bash $(printf '%q' "$DEPLOY_PATH")/deploy-remote.sh"
+
+      - name: Remove SSH key from the runner
+        if: always()
+        run: rm -f "$HOME/.ssh/deploy_key"

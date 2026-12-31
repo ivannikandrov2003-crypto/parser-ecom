@@ -41,6 +41,9 @@ jobs:
       - name: Test Docker push retries
         run: bash .github/test-push-image.sh
 
+      - name: Test deploy script guards
+        run: bash .github/test-deploy.sh
+
       - name: Validate Compose configurations
         run: |
           docker compose config -q
@@ -151,3 +154,16 @@ jobs:
           }
           publish "$APP_IMAGE" app app_image
           publish "$TELEGRAM_VPN_IMAGE" telegram-vpn telegram_vpn_image
+
+  deploy:
+    needs: publish
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    permissions:
+      contents: read
+      packages: read
+    uses: ./.github/workflows/deploy.yml
+    secrets: inherit
+    with:
+      revision: ${{ github.sha }}
+      app_image: ${{ needs.publish.outputs.app_image }}
+      telegram_vpn_image: ${{ needs.publish.outputs.telegram_vpn_image }}

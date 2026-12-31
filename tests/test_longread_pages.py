@@ -194,6 +194,12 @@ class LifecycleTests(TestCase):
                     ),
                 )
 
+            self.assertEqual(client.get("/admin/longreads/compare").status_code, 404)
+            editor = client.get(path)
+            self.assertEqual(editor.status_code, 200)
+            self.assertIn('class="reader admin"', editor.text)
+            self.assertIn("data-theme", editor.text)
+            self.assertNotIn("/longreads/compare", editor.text)
             self.assertEqual(change("generate", 0).status_code, 202)
             self.assertEqual(change("generate", 0).status_code, 409)
 

@@ -8,7 +8,7 @@
     {% if editable %}<link rel="stylesheet" href="/static/admin.css">{% endif %}
     <script src="{{ url_for('static', path='feed.js').path }}" defer></script>
 </head>
-<body{% if not editable %} class="reader"{% endif %}>
+<body class="reader{% if editable %} admin{% endif %}">
     {% if editable %}
     {% include "admin/header.html" %}
     {% else %}
@@ -60,9 +60,8 @@
                         <p class="news-card__signature">⚡️ {% if channel_url %}<a href="{{ channel_url }}" target="_blank" rel="noopener noreferrer">{{ channel_name }}</a>{% else %}{{ channel_name }}{% endif %}</p>
                     {% endif %}
                 </div>
-                {% if editable %}
-                <a class="button button--secondary" href="{{ url_for('admin:manage_longread',news_id=card.id).path }}">Лонгрид{% if card.reading_minutes %} · опубликован{% endif %}</a>
-                {% elif card.reading_minutes %}
+                {% if not editable %}
+                {% if card.reading_minutes %}
                 <div class="read-analysis">
                     <a href="{{ url_for('longread',news_id=card.id).path }}">Читать разбор →</a>
                     <span>{{ card.reading_minutes }} мин чтения{% if card.local_draft %} · Черновик{% endif %}</span>
@@ -83,8 +82,10 @@
                     <button type="button" class="story__more" aria-controls="story-{{ card.id }}" aria-expanded="false" hidden>Читать далее</button>
                 </details>
                 {% endif %}
+                {% endif %}
                 <div class="news-card__actions">
                     {% if editable %}
+                    <a class="button button--secondary" href="{{ url_for('admin:manage_longread',news_id=card.id).path }}">Лонгрид{% if card.reading_minutes %} · опубликован{% endif %}</a>
                     <button class="button button--secondary button--copy" type="button" data-copy><span>Скопировать</span></button>
                     {% endif %}
                     {% include "reactions.html" %}

@@ -10,7 +10,7 @@ if (editor.querySelector("[data-busy]")) setTimeout(() => location.reload(), 100
 for (const button of buttons) {
     button.addEventListener("click", async () => {
         const action = button.dataset.action;
-        if (action === "generate" && text.value && !confirm("Сгенерировать новую версию? Для материалов из сравнения V1 останется доступна.")) return;
+        if (action === "generate" && text.value && !confirm("Сгенерировать новую версию? Ручные правки и публикация сохранятся.")) return;
         if (action === "unpublish" && !confirm("Скрыть разбор с сайта?")) return;
         buttons.forEach(b => b.disabled = true);
         message.textContent = "Сохраняем…";

@@ -8,23 +8,19 @@
     <link rel="stylesheet" href="/static/feed.css">
     <link rel="stylesheet" href="/static/admin.css">
     <script defer src="/static/admin-longread.js"></script>
+    <script defer src="/static/feed.js"></script>
 </head>
-<body>
+<body class="reader admin">
 {% include "admin/header.html" %}
 <main class="layout longread-editor">
     <a href="/admin/feed/?news_id={{ news.id }}">← К новости</a>
     <h2>Лонгрид №{{ news.id }}</h2>
-    {% if job.state != 'new' %}<a href="/admin/longreads/compare?news_id={{ news.id }}">Отчёт проверки →</a>{% endif %}
+    {% if latest_id %}<a class="latest-copy" href="?version={{ latest_id }}">Открыть последний сгенерированный текст →</a>{% endif %}
     <p>{{ news.text }} — <a href="{{ news.source }}" target="_blank" rel="noopener noreferrer">{{ news.source_name }}</a></p>
     {% set busy = job.state in ('queued','running') %}
     <form class="post-form" data-longread data-version="{{ news.edit_version }}" data-revision="{{ job.revision }}">
         {% if selected %}<input type="hidden" name="from_version" value="{{ selected.id }}">
         <p class="status">Редактируете копию. Сохранение заменит текущий черновик, оригинал останется в истории.</p>
-        {% endif %}
-        {% if article and article.review %}{% for issue in article.review.checks[-1].errors %}
-        <p class="status" data-state="warning">{{ issue.problem }} · {{ issue.fragment }} · {{ issue.action }}</p>
-        {% endfor %}
-        {% for note in article.review.checks[-1].warnings %}<p class="status">Рекомендация · {{ note.problem }} · {{ note.fragment }}</p>{% endfor %}
         {% endif %}
         <div class="editor-tools">
             {% if busy %}<span class="status" data-busy>{{ 'В очереди' if job.state == 'queued' else 'Идёт генерация и проверка' }} · попыток {{ job.attempts }} из 3</span><button type="button" class="button button--secondary" data-action="cancel">Отменить генерацию</button>
@@ -34,7 +30,7 @@
             <button type="button" class="button button--secondary" data-action="unpublish">Снять с публикации</button>
             {% endif %}
         </div>
-        {% if job.last_error %}<p class="status" data-state="warning">{{ job.last_error }}</p>{% endif %}
+        {% if job.last_error %}<p class="status" data-state="warning">{{ 'Не удалось подготовить черновик. Можно повторить генерацию или отредактировать текст.' if 'сравнении версий' in job.last_error or 'отчёте проверки' in job.last_error else job.last_error }}</p>{% endif %}
         {% if article and article.news_edit_version != news.edit_version %}<p class="status">Исходная новость изменилась. Сверьте факты и сохраните актуальный черновик.</p>{% endif %}
         <h3>{{ 'Черновик' if versions.draft else 'Новая редакция' }}</h3>
         {% if article %}<p>{{ article.model_used }} · {{ article.generated_at.strftime('%d.%m.%Y %H:%M') }} UTC</p>{% endif %}

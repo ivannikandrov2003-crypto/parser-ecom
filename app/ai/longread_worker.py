@@ -120,7 +120,7 @@ async def process(db, client, elastic=None):
                 tokens_used=tokens_used+%s WHERE news_id=%s AND claim_token=%s""",
                 (
                     "done" if approved else "failed",
-                    None if approved else "Нужна правка. Замечания в отчёте проверки.",
+                    None if approved else "Текст требует правки. Откройте его для редактирования.",
                     sum(usage.values()),
                     *key,
                 ),

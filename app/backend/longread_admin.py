@@ -3,7 +3,7 @@ from fastapi import APIRouter, HTTPException, Request, Response
 from psycopg.types.json import Jsonb
 from pydantic import BaseModel, Field, ValidationError, AnyHttpUrl
 
-from config import LONGREAD_ENABLED, LONGREAD_AUTO_FROM
+from config import LONGREAD_ENABLED
 from ..database import connect_async
 from ..ai.longread_schema import Article, sections, obscene
 from .routes import templates
@@ -48,6 +48,17 @@ async def manage(request: Request, news_id: int, version: int | None = None):
     async with await connect_async() as db:
         news, job, versions = await load(db, news_id)
         selected = None
+        latest_id = None
+        if version is None and job["state"] in ("done", "failed"):
+            latest = await (
+                await db.execute(
+                    """SELECT id,status FROM longread_versions WHERE news_id=%s AND review IS NOT NULL
+                   AND generated_at >= %s ORDER BY id DESC LIMIT 1""",
+                    (news_id, job["started_at"]),
+                )
+            ).fetchone()
+            if latest and latest["status"] == "archived":
+                latest_id = latest["id"]
         if version is not None:
             selected = await (
                 await db.execute("SELECT * FROM longread_versions WHERE news_id=%s AND id=%s", (news_id, version))
@@ -62,6 +73,7 @@ async def manage(request: Request, news_id: int, version: int | None = None):
             news=news,
             job=job,
             selected=selected,
+            latest_id=latest_id,
             article=selected or versions.get("draft") or versions.get("published"),
             versions=versions,
             enabled=LONGREAD_ENABLED,
@@ -200,41 +212,3 @@ async def change(news_id: int, edit: Change):
                 ),
             )
     return Response(status_code=204)
-
-
-async def comparison(request: Request, news_id: int | None = None):
-    async with await connect_async() as db:
-        rows = await (
-            await db.execute(
-                """
-            SELECT l.news_id,n.text,r.source,l.state,l.last_error,
-                   (SELECT max(v.id) FROM longread_versions v WHERE v.news_id=l.news_id
-                    AND v.prompt_version IN ('ecom-2','ecom-2.1') AND v.review IS NOT NULL) candidate
-            FROM longreads l JOIN news n ON n.id=l.news_id JOIN raw_news r ON r.id=n.raw_news_id
-            WHERE r.checked AND r.published_at >= (%s::date::timestamp AT TIME ZONE 'Europe/Moscow')
-            ORDER BY r.published_at DESC,l.news_id DESC
-        """,
-                (LONGREAD_AUTO_FROM,),
-            )
-        ).fetchall()
-        current = (
-            next((r for r in rows if r["news_id"] == news_id), None)
-            if news_id is not None
-            else next((r for r in rows if r["candidate"]), rows[0] if rows else None)
-        )
-        if news_id is not None and not current:
-            raise HTTPException(404)
-        version = None
-        if current and current["candidate"]:
-            version = await (
-                await db.execute(
-                    "SELECT * FROM longread_versions WHERE news_id=%s AND id=%s",
-                    (current["news_id"], current["candidate"]),
-                )
-            ).fetchone()
-    return templates.TemplateResponse(
-        request=request,
-        name="admin/comparison.html",
-        headers=NO_CACHE,
-        context=dict(rows=rows, current=current, version=version),
-    )

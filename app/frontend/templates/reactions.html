@@ -1,8 +1,8 @@
                     <div class="reactions" role="group" aria-label="Оценка новости"
                          data-reactions="{{ url_for('react_to_news', news_id=card.id).path }}">
-                        {% for value, icon, label, count in [('like', '👍', 'Лайк', card.likes), ('dislike', '👎', 'Дизлайк', card.dislikes)] %}
+                        {% for value, label, count in [('like', 'Лайк', card.likes), ('dislike', 'Дизлайк', card.dislikes)] %}
                         <button class="reaction" type="button" aria-pressed="false" data-reaction="{{ value }}">
-                            <span class="reaction-icon" aria-hidden="true">{% if editable %}{{ icon }}{% else %}<svg viewBox="0 0 24 24"><path d="M7 10v11H3V10h4l4-5V2c3 0 4 2 3 7h5q3 0 2 4l-2 7q-.4 1-2 1H7"/></svg>{% endif %}</span>
+                            <span class="reaction-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M7 10v11H3V10h4l4-5V2c3 0 4 2 3 7h5q3 0 2 4l-2 7q-.4 1-2 1H7"/></svg></span>
                             <span class="visually-hidden">{{ label }}</span>
                             <span data-count>{{ count or "" }}</span>
                         </button>

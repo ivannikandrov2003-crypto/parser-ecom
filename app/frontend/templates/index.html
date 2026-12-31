@@ -85,14 +85,22 @@
                 {% endif %}
                 <div class="news-card__actions">
                     {% if editable %}
-                    <a class="button button--secondary" href="{{ url_for('admin:manage_longread',news_id=card.id).path }}">Лонгрид{% if card.reading_minutes %} · опубликован{% endif %}</a>
-                    <button class="button button--secondary button--copy" type="button" data-copy><span>Скопировать</span></button>
+                    {% with item=card %}{% include "admin/read_more.html" %}{% endwith %}
+                    <button class="button button--secondary compact-action" type="button" data-edit-toggle
+                            aria-controls="editor-{{ card.id }}" aria-expanded="{{ 'true' if single_post else 'false' }}" title="Редактировать">
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5 4 4M4 20l5-1L21 7a2.83 2.83 0 0 0-4-4L5 15z"/></svg>
+                        <span>Редактировать</span>
+                    </button>
+                    <button class="button button--secondary button--copy compact-action" type="button" data-copy title="Скопировать">
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="13" height="13" rx="2"/><path d="M15 5V4a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h1"/></svg>
+                        <span>Скопировать</span>
+                    </button>
                     {% endif %}
                     {% include "reactions.html" %}
                 </div>
                 {% if editable %}
-                <details class="news-card__editor"{% if single_post %} open{% endif %}>
-                    <summary class="button button--secondary">Редактировать</summary>
+                <div class="news-card__editor" id="editor-{{ card.id }}"{% if not single_post %} hidden{% endif %}>
+                    <a class="manage-link" href="{{ url_for('admin:manage_longread',news_id=card.id).path }}">{{ 'Редактировать лонгрид' if card.reading_status else 'Открыть редактор лонгрида' }} →</a>
                     <form class="post-form" data-post-edit="{{ url_for('admin:edit_post', news_id=card.id).path }}"
                           data-version="{{ card.edit_version }}">
                         <label for="edit-title-{{ card.id }}">Заголовок</label>
@@ -105,7 +113,7 @@
                         <button class="button button--secondary" type="reset">Отменить</button>
                         <p class="post-status" data-edit-status role="status"></p>
                     </form>
-                </details>
+                </div>
                 {% endif %}
             </article>
             {% endfor %}

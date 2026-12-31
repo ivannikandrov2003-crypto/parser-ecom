@@ -200,6 +200,9 @@ class LifecycleTests(TestCase):
             self.assertIn('class="reader admin"', editor.text)
             self.assertIn("data-theme", editor.text)
             self.assertNotIn("/longreads/compare", editor.text)
+            lists = ("/admin/", f"/admin/feed/?news_id={nid}")
+            for page in lists:
+                self.assertNotIn(f'href="{path}/preview"', client.get(page).text)
             self.assertEqual(change("generate", 0).status_code, 202)
             self.assertEqual(change("generate", 0).status_code, 409)
 
@@ -212,11 +215,17 @@ class LifecycleTests(TestCase):
 
             asyncio.run(run())
             self.assertEqual(client.get(public).status_code, 404)
+            for page in lists:
+                html = client.get(page).text
+                self.assertIn(f'href="{path}/preview"', html)
+                self.assertIn("Читать далее", html)
             self.assertNotIn(public, client.get("/sitemap.xml").text)
             self.assertIn("noindex", client.get(path + "/preview").headers["X-Robots-Tag"])
             self.assertEqual(change("publish", 2, BODY + " хуй").status_code, 422)
             self.assertEqual(change("publish", 2).status_code, 204)
             self.assertEqual(client.get(public).status_code, 200)
+            for page in lists:
+                self.assertIn(f'href="{public}"', client.get(page).text)
             self.assertIn(public, client.get("/").text)
             self.assertIn(public, client.get("/sitemap.xml").text)
             self.assertEqual(change("save", 3, BODY + " Дополнение.").status_code, 204)

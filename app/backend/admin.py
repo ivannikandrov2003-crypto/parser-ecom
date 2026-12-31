@@ -15,7 +15,15 @@ from config import ADMIN_PASSWORD, ADMIN_USERNAME, HTML_SOURCES, SOURCES, TELEGR
 from ..database import connect_async
 from .longread_admin import router as longread_admin
 from .models import MOSCOW, NEWS_TEXT_MAX_LENGTH, NEWS_TITLE_MAX_LENGTH
-from .routes import NEWS_NOT_FOUND, QUEUE_STATS, FeedBeforeTime, FeedBeforeUrl, queue_collection, render_feed
+from .routes import (
+    ADMIN_READING_STATUS,
+    NEWS_NOT_FOUND,
+    QUEUE_STATS,
+    FeedBeforeTime,
+    FeedBeforeUrl,
+    queue_collection,
+    render_feed,
+)
 
 security = HTTPBasic(realm="parser-ecom")
 
@@ -87,8 +95,8 @@ async def dashboard(request: Request):
         )
         stats = await cursor.fetchone()
         cursor = await db.execute(
-            """SELECT n.id, COALESCE(n.editor_title, r.header) AS header, r.source, r.source_name, r.published_at,
-                      n.likes, n.dislikes
+            f"""SELECT n.id, COALESCE(n.editor_title, r.header) AS header, r.source, r.source_name, r.published_at,
+                      n.likes, n.dislikes, {ADMIN_READING_STATUS} AS reading_status
                FROM news n JOIN raw_news r ON r.id = n.raw_news_id
                WHERE r.checked ORDER BY r.published_at DESC, r.source ASC LIMIT 10"""
         )

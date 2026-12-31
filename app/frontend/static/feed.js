@@ -42,6 +42,13 @@ for (const button of document.querySelectorAll("[data-copy]")) {
 }
 
 for (const form of document.querySelectorAll("[data-post-edit]")) {
+    const editor = form.closest(".news-card__editor");
+    const toggle = form.closest(".news-card").querySelector("[data-edit-toggle]");
+    function showEditor(open) {
+        editor.hidden = !open;
+        toggle.setAttribute("aria-expanded", String(open));
+    }
+    toggle.addEventListener("click", () => showEditor(editor.hidden));
     const title = form.elements.namedItem("title");
     const text = form.elements.namedItem("text");
     const save = form.querySelector("button");
@@ -49,7 +56,8 @@ for (const form of document.querySelectorAll("[data-post-edit]")) {
 
     form.addEventListener("reset", () => {
         status.textContent = "";
-        form.closest("details").open = false;
+        showEditor(false);
+        toggle.focus();
     });
 
     form.addEventListener("submit", async event => {

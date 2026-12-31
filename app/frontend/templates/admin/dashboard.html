@@ -58,7 +58,10 @@
                         · <time>{{ news.published_at.astimezone(moscow).strftime("%d.%m.%Y в %H:%M МСК") }}</time>
                         · Лайки {{ news.likes }} · Дизлайки {{ news.dislikes }}</p>
                     </div>
-                    <a class="button button--secondary" href="{{ url_for('admin:editorial_feed').path }}?news_id={{ news.id }}">Редактировать</a>
+                    <div class="recent-actions">
+                        {% with item=news %}{% include "admin/read_more.html" %}{% endwith %}
+                        <a class="button button--secondary" href="{{ url_for('admin:editorial_feed').path }}?news_id={{ news.id }}">Редактировать</a>
+                    </div>
                 </li>
                 {% else %}
                 <li>После обработки здесь появятся последние публикации.</li>

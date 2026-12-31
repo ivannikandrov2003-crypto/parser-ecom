@@ -25,6 +25,7 @@ class NewsCard(BaseModel):
     review_state: str | None = None
     local_draft: bool = False
     reading_minutes: int | None = None
+    reading_status: str | None = None
     full_text: str | None = None
     full_footnotes: list[Footnote] = Field(default_factory=list)
     footnotes: list[Footnote] = Field(default_factory=list)

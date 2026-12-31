@@ -82,7 +82,7 @@ async def manage(request: Request, news_id: int, version: int | None = None):
     )
 
 
-@router.get("/preview")
+@router.get("/preview", name="preview_longread")
 async def preview(request: Request, news_id: int):
     return await render_article(request, news_id, preview=True)
 

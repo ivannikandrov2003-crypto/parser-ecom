@@ -218,6 +218,21 @@ class LifecycleTests(TestCase):
             self.assertEqual(change("unpublish", 4).status_code, 204)
             self.assertEqual(client.get(public).status_code, 404)
             self.assertEqual(delivery(), original)
+            # Legacy manual drafts used the Russian label even before model_used="editor".
+            draft = db.execute(
+                """UPDATE longread_versions SET model_used='Редактор',prompt_version='manual'
+                WHERE news_id=%s AND status='draft' RETURNING id,body""",
+                (nid,),
+            ).fetchone()
+            self.assertEqual(change("generate", 5).status_code, 202)
+            asyncio.run(run())
+            self.assertEqual(
+                db.execute(
+                    "SELECT id,body FROM longread_versions WHERE news_id=%s AND status='draft'", (nid,)
+                ).fetchone(),
+                draft,
+            )
+            self.assertEqual(delivery(), original)
             from app.backend.cleanup_worker import clean
             from config import NEWS_RETENTION_DAYS
 

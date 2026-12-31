@@ -90,7 +90,8 @@ async def process(db, client, elastic=None):
             approved = report["checks"][-1]["approved"]
             # Never replace an editor's work with an automatic draft.
             editor = await db.execute(
-                "SELECT 1 FROM longread_versions WHERE news_id=%s AND status='draft' AND model_used='editor'", key[:1]
+                "SELECT 1 FROM longread_versions WHERE news_id=%s AND status='draft' AND (model_used IN ('editor','Редактор') OR prompt_version='manual')",
+                key[:1],
             )
             activate = approved and not await editor.fetchone()
             if activate:

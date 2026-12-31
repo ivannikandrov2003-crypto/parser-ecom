@@ -87,3 +87,39 @@ def metric_errors(text, context):
         if value in known:
             for metric in metrics - known[value]:
                 yield f"{value} — {metric}, в источнике: {', '.join(sorted(known[value]))}"
+
+
+# Group membership ("среди крупнейших") is deliberately absent.
+FIRST_PLACE = re.compile(
+    r"\b(?:крупнейш(?:ий|ая|ее|им|ей|его|ему|ую)|лидер(?:ом|а|у)?|лидирующ\w* позиц\w*|"
+    r"перв(?:ое место|ом месте|ую строчку)|возглавил[аи]?|больше всех|больше всего|наибольш\w+ показатель\w*)\b",
+    re.I,
+)
+RANKING = re.compile(r"\b(?:крупнейш\w+|топ[- ]?\d+|лидер\w*|мест[оеа])\b", re.I)
+
+
+def ranking_quotes(lines):
+    return [s for s in lines if FIRST_PLACE.search(s) or RANKING.search(s)]
+
+
+def ranking_errors(text, quotes):
+    """Require an explicit first-place statement about the same named subject."""
+    leaders = [
+        clause
+        for quote in quotes
+        for clause in re.split(r";\s*|,\s+(?:а|но|тогда как|в то время как)\s+", quote)
+        if FIRST_PLACE.search(clause)
+        and not re.search(r"\bне (?:стал[аи]? |является |занял[аи]? )?(?:лидер|крупнейш|перв)", clause, re.I)
+    ]
+    for line in re.split(r"\n+|(?<=[.!?])\s+", text):
+        if not FIRST_PLACE.search(line) or any(line.rstrip(".") == s.rstrip(".") for s in leaders):
+            continue
+        # A shared product, sum or supplier is insufficient. Ambiguous phrases
+        # without an identifiable subject go back to the editor.
+        subject = re.match(r'^[«"]?([А-ЯЁA-Z][\w-]+)\b', line)
+        if subject and subject[1] not in {"Новый", "Новая", "Первое", "На", "В", "По", "За", "Среди", "Больше"}:
+            name = re.escape(subject[1])
+            pattern = rf'^(?:[-–—]\s*)?[«"]?{name}\b|\b(?:приобрел[аи]?|купил[аи]?|стал[аи]?|занял[аи]?)\s+{name}\b'
+            if any(re.search(pattern, s.replace("ё", "е")) for s in leaders):
+                continue
+        yield line[:160]

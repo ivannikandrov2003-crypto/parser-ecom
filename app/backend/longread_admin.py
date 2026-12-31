@@ -166,7 +166,7 @@ async def change(news_id: int, edit: Change):
                 422,
                 reason.removeprefix("Value error, ")
                 if reason.startswith("Value error")
-                else "Нужны заголовок 10–600 знаков, текст 400–7000 знаков и 2–6 разделов с названиями по 5–120 знаков",
+                else "Нужны заголовок 10–600 знаков, текст 250–7000 знаков и 2–6 разделов с названиями по 5–120 знаков",
             ) from None
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from None

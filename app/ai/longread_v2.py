@@ -10,12 +10,12 @@ from typing import Annotated
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from .longread_generator import numbers, roots
-from .longread_evidence import supporting_context, unit_errors, metric_errors
+from .longread_evidence import supporting_context, unit_errors, metric_errors, ranking_quotes, ranking_errors
 from .longread_schema import Article, PROMPTS, short_post
 from .research import research, document
 
 MODEL = "GigaChat-2"
-VERSION = "ecom-2.1"
+VERSION = "ecom-2.2"
 DIR = PROMPTS / "v2"
 EXAMPLES = json.loads((DIR / "examples.json").read_text())
 STOP = (DIR / "stop.txt").read_text().strip().splitlines()
@@ -105,12 +105,12 @@ class Fix(Strict):
 
 def profile(size):
     if size < 400:
-        return 600, 1000, 2
+        return 300, 600, 2
     if size < 1000:
-        return 1000, 1800, 3
+        return 450, 900, 3
     if size < 2000:
-        return 1800, 3000, 4
-    return 2500, 5000, 5
+        return 700, 1500, 4
+    return 1000, 2400, 5
 
 
 def related_sources(candidates, selection):
@@ -193,6 +193,8 @@ CLAIMS = [
 def local_issues(title, parts, contexts):
     issues = []
     seen = set()
+    rankings = ranking_quotes(re.split(r"\n+|(?<=[.!?])\s+(?=[А-ЯA-Z«])", contexts[0]))
+    previous = []
     for i, (heading, paragraphs) in enumerate([(title, [])] + parts):
         context = contexts[i]
         text = " ".join([heading, *paragraphs])
@@ -202,6 +204,23 @@ def local_issues(title, parts, contexts):
                 Issue(section=i, type=kind, fragment=fragment, problem=why, action="Удалить или сверить с источником")
             )
 
+        for wrong in ranking_errors("\n".join([heading, *paragraphs]), rankings):
+            flag("ranking", wrong, "Первое место этого участника не подтверждено исходником")
+        for para in paragraphs:
+            raw = numbers(para)
+            years = {n for n in raw if re.fullmatch(r"(?:19|20)\d{2}", n)}
+            values = raw - years
+            words = roots(para)
+            for section, old_values, old_words, old_years in previous:
+                if values != old_values or (years and old_years and years != old_years):
+                    continue
+                common = words & old_words
+                if (len(values) >= 2 and len(common) >= 3) or (
+                    len(common) >= 7 and len(common) >= 0.8 * len(words | old_words)
+                ):
+                    flag("repeat", para[:160], f"Сведения уже приведены в разделе {section}")
+                    break
+            previous.append((i, values, words, years))
         unsupported = numbers(text) - numbers(context)
         for wrong in metric_errors(text, context):
             flag("metric", wrong, "Изменён показатель, к которому относится процент")
@@ -286,7 +305,11 @@ async def compose(db, elastic, client, story, usage: Counter, budget, top_k):
 
     primary = document(story, 1, 8500)
     units = sentences(primary)
-    selected = await call("facts", dict(post=story["post"], sentences=units), Facts, 1450)
+    rankings = ranking_quotes(units.values())
+    post = story["post"].strip()
+    if not short_post(post) or any(ranking_errors(post, rankings)):
+        post = primary["title"]
+    selected = await call("facts", dict(post=post, sentences=units), Facts, 1450)
     facts = evidence(selected, units)
     candidates = await research(db, elastic, story, top_k, subject=selected.company, event=selected.event)
     sources = [primary]
@@ -308,12 +331,13 @@ async def compose(db, elastic, client, story, usage: Counter, budget, top_k):
             pass  # An unconfirmed connection is never used.
     history = {s["id"]: dict(title=s["title"], date=s["date"], quote=s["excerpt"]) for s in sources[1:]}
     # Archived material must not force additional sections.
-    count = profile(sum(len(f["quote"]) for f in facts.values()))[2]
+    maximum = min(max(2, len(facts)), profile(sum(len(f["quote"]) for f in facts.values()))[2])
 
     class Plan(Strict):
-        sections: list[Topic] = Field(min_length=count, max_length=count)
+        sections: list[Topic] = Field(min_length=2, max_length=maximum)
 
-    plan = await call("plan", dict(count=count, post=story["post"], facts=facts, previous=history), Plan)
+    plan = await call("plan", dict(max_sections=maximum, post=post, facts=facts, previous=history), Plan)
+    count = len(plan.sections)
     primary_text = primary["title"] + "\n" + primary["excerpt"]
     briefs = []
     for t in plan.sections:
@@ -335,7 +359,9 @@ async def compose(db, elastic, client, story, usage: Counter, budget, top_k):
         lines = b["primary"] + [s["quote"] for s in b["previous"].values()]
         quotes.update(lines)
         contexts.append("\n".join(lines))
-    low, high, _ = profile(sum(map(len, quotes)))
+    size = sum(map(len, quotes))
+    brief = size < 400
+    low, high, _ = profile(size)
     sample = example(story)
 
     class Paragraphs(Strict):
@@ -345,9 +371,9 @@ async def compose(db, elastic, client, story, usage: Counter, budget, top_k):
         sections: list[Paragraphs] = Field(min_length=count, max_length=count)
 
     draft = await call(
-        "brief" if low == 600 else "write",
+        "brief" if brief else "write",
         dict(
-            style_only="" if low == 600 else sample["sample"],
+            style_only="" if brief else sample["sample"],
             plan=briefs,
             target_chars=[low, high],
             allowed_numbers=[sorted(numbers(context)) for context in contexts[1:]],
@@ -357,7 +383,7 @@ async def compose(db, elastic, client, story, usage: Counter, budget, top_k):
         3700,
     )
     parts = [(t.heading, p.paragraphs) for t, p in zip(plan.sections, draft.sections, strict=True)]
-    title = story["post"].strip() if short_post(story["post"]) else primary["title"]
+    title = post
     reports = []
     best = None
     for turn in range(3):
@@ -365,7 +391,7 @@ async def compose(db, elastic, client, story, usage: Counter, budget, top_k):
             supporting_context(" ".join([h, *ps]), contexts[i], primary_text) for i, (h, ps) in enumerate(parts, 1)
         ]
         local = local_issues(title, parts, evidence_text)
-        if low == 600:
+        if brief:
             local.extend(brief_issues(parts, evidence_text))
         warnings = [e.model_dump() for e in local if e.type in {"style", "heading"}]
         issues = [e for e in local if e.type not in {"style", "heading"}]
@@ -377,6 +403,7 @@ async def compose(db, elastic, client, story, usage: Counter, budget, top_k):
                     source=primary["title"],
                     date=primary["date"],
                     facts=[f["quote"] for f in facts.values()],
+                    ranking_evidence=rankings,
                     title_evidence=supporting_context(title, "", primary_text),
                     sections=[
                         dict(number=i, heading=h, paragraphs=ps, evidence=evidence_text[i])
@@ -432,7 +459,7 @@ async def compose(db, elastic, client, story, usage: Counter, budget, top_k):
                 len(issues) < len(best.issues)
                 and {e.section for e in issues} <= {e.section for e in best.issues}
                 and not any(
-                    e.type in {"incomplete", "unit", "number", "metric", "repeat"} and e not in best.issues
+                    e.type in {"ranking", "incomplete", "unit", "number", "metric", "repeat"} and e not in best.issues
                     for e in issues
                 )
             ):
@@ -455,6 +482,10 @@ async def compose(db, elastic, client, story, usage: Counter, budget, top_k):
                         number=index,
                         original=parts[index - 1] if index else title,
                         evidence=evidence_text[index],
+                        ranking_evidence=rankings,
+                        other_sections=[p for j, p in enumerate(parts, 1) if j != index]
+                        if any(e.type == "repeat" and e.section == index for e in issues)
+                        else [],
                         errors=[e.model_dump() for e in issues if e.section == index],
                         allowed_numbers=sorted(numbers(evidence_text[index])),
                         target_chars=high // count,
@@ -486,7 +517,7 @@ async def compose(db, elastic, client, story, usage: Counter, budget, top_k):
             facts=list(facts.values()),
             plan=briefs,
             checks=reports,
-            example=sample["news_id"] if low != 600 else None,
+            example=sample["news_id"] if not brief else None,
             target=[low, high],
         ),
     )

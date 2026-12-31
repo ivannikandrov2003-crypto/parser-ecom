@@ -33,7 +33,13 @@ def fixtures():
     )
     copy = dict(
         sections=[
-            dict(paragraphs=[str(c) + " " + TEXT + " " + "р" * 245 + "." for c in chars]) for chars in ["АБ", "ВГ"]
+            dict(paragraphs=[TEXT, "Магазин изменил тарифы доставки, но не указал стоимость для каждого адреса."]),
+            dict(
+                paragraphs=[
+                    "По одному адресу нельзя определить условия доставки для всех магазинов.",
+                    "Неясно, какие тарифы действуют в каждом магазине и где проходит граница зоны обслуживания.",
+                ]
+            ),
         ]
     )
     return facts, plan, copy
@@ -134,8 +140,6 @@ class V2Tests(IsolatedAsyncioTestCase):
 
     async def test_short_copy_and_unused_history(self):
         facts, plan, copy = fixtures()
-        for section in copy["sections"]:
-            section["paragraphs"] = [p.replace("р" * 245, "р" * 47) for p in section["paragraphs"]]
         copy["sections"][0]["paragraphs"][0] = "Таким образом, " + copy["sections"][0]["paragraphs"][0]
         client = Mock()
         related = dict(
@@ -147,9 +151,9 @@ class V2Tests(IsolatedAsyncioTestCase):
             article, sources, report = await compose(None, None, client, STORY, Counter(), 30000, 5)
         self.assertLess(len(article.body), 600)
         self.assertEqual(len(sources), 1)
-        self.assertEqual(report["target"], [600, 1000])
+        self.assertEqual(report["target"], [300, 600])
         self.assertTrue(report["checks"][-1]["approved"])
-        self.assertEqual({e["type"] for e in report["checks"][-1]["warnings"]}, {"length", "style"})
+        self.assertEqual({e["type"] for e in report["checks"][-1]["warnings"]}, {"style"})
         self.assertNotIn("S3", json.loads(client.complete.call_args_list[2].args[1])["previous"])
 
     async def test_worse_repair_rolled_back_then_retried(self):
@@ -212,3 +216,47 @@ class V2Tests(IsolatedAsyncioTestCase):
                 [TITLE, "Доля сервиса 82%."],
             )
         )
+
+    def test_ranking_and_rephrased_totals(self):
+        source = (
+            "Турция вошла в число крупнейших покупателей шоколада. "
+            "Больше всего шоколада у России за январь-октябрь приобрел Казахстан. "
+            "Россия увеличила экспорт шоколада на 3%, поставив 169 тысяч тонн на 796 миллионов долларов."
+        )
+        parts = [
+            ("Новый лидер среди покупателей", ["Турция неожиданно стала крупнейшим покупателем шоколада."]),
+            (
+                "Экспорт шоколада",
+                ["Россия увеличила экспорт шоколада на 3%, поставив 169 тысяч тонн на 796 млн долларов."],
+            ),
+            (
+                "Динамика экспорта",
+                ["Экспорт шоколада из России вырос на 3%. Отправлено 169 тыс. тонн на 796 миллионов долларов."],
+            ),
+        ]
+        issues = local_issues("Турция стала крупнейшим покупателем шоколада.", parts, [source] * 4)
+        self.assertEqual({e.section for e in issues if e.type == "ranking"}, {0, 1})
+        self.assertEqual([e.section for e in issues if e.type == "repeat"], [3])
+        for title in ["Казахстан стал крупнейшим покупателем шоколада.", "Турция вошла в топ-15 покупателей."]:
+            self.assertFalse([e for e in local_issues(title, [], [source]) if e.type == "ranking"])
+
+    def test_group_and_leader_in_same_sentence(self):
+        source = "Турция вошла в топ-15, а Казахстан занял первое место."
+        issues = local_issues("Турция заняла первое место.", [], [source])
+        self.assertIn("ranking", {e.type for e in issues})
+
+    async def test_untrusted_post_and_omitted_leader(self):
+        story = dict(
+            STORY,
+            post="Турция стала крупнейшим покупателем шоколада.",
+            header="Турция вошла в число крупнейших покупателей шоколада.",
+            article=TEXT + " Больше всего шоколада приобрел Казахстан.",
+        )
+        client = Mock()
+        client.complete.side_effect = list(map(json.dumps, [*fixtures(), OK]))
+        with patch("app.ai.longread_v2.research", return_value=[SOURCE]):
+            article, _, _ = await compose(None, None, client, story, Counter(), 30000, 5)
+        self.assertEqual(article.ecom_title, story["header"])
+        check = json.loads(client.complete.call_args.args[1])
+        self.assertIn("Больше всего шоколада приобрел Казахстан.", check["ranking_evidence"])
+        self.assertNotIn(story["post"], str(client.complete.call_args_list))

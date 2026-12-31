@@ -14,6 +14,15 @@ require_digest() {
     die "$name must be a ghcr.io digest reference"
 }
 
+require_image_ref() {
+  local name=$1 value=$2
+  if [[ "$value" =~ ^ghcr\.io/[a-z0-9._/-]+@sha256:[a-f0-9]{64}$ ]]; then
+    return 0
+  fi
+  [[ "$value" =~ ^parser-ecom-rollback-(app|telegram-vpn):previous$ ]] ||
+    die "$name must be a ghcr.io digest or a local rollback tag"
+}
+
 read_env_value() {
   local key=$1 file=$2 line value
   line=$(grep -E "^${key}=" "$file" | tail -n 1 || true)
@@ -48,10 +57,38 @@ compose() {
   if [[ "${DEPLOY_USE_VPN}" == "true" ]]; then
     args+=(-f docker-compose.vpn.yml)
   fi
-  if [[ -n "${COMPOSE_PROJECT_NAME:-}" ]]; then
-    docker compose -p "$COMPOSE_PROJECT_NAME" "${args[@]}" "$@"
-  else
-    docker compose "${args[@]}" "$@"
+  docker compose -p "$COMPOSE_PROJECT_NAME" "${args[@]}" "$@"
+}
+
+live_stack_running() {
+  local ids
+  ids=$(docker compose -p "$COMPOSE_PROJECT_NAME" ps -q 2>/dev/null || true)
+  [[ -n "$ids" ]]
+}
+
+snapshot_local_images() {
+  if docker image inspect parser-ecom-app:latest >/dev/null 2>&1; then
+    docker tag parser-ecom-app:latest parser-ecom-rollback-app:previous
+  fi
+  if docker image inspect parser-ecom-telegram-vpn:latest >/dev/null 2>&1; then
+    docker tag parser-ecom-telegram-vpn:latest parser-ecom-rollback-telegram-vpn:previous
+  fi
+  if [[ -f docker-compose.yml ]]; then
+    mkdir -p releases/previous/docker
+    cp -a docker-compose.yml releases/previous/docker-compose.yml
+    if [[ -f docker-compose.vpn.yml ]]; then
+      cp -a docker-compose.vpn.yml releases/previous/docker-compose.vpn.yml
+    fi
+    if [[ -f docker/postgres-roles.sql ]]; then
+      cp -a docker/postgres-roles.sql releases/previous/docker/postgres-roles.sql
+    fi
+    umask 077
+    cat > releases/previous/current-release <<EOF
+REVISION=local-before-cd
+APP_IMAGE=parser-ecom-rollback-app:previous
+TELEGRAM_VPN_IMAGE=parser-ecom-rollback-telegram-vpn:previous
+DEPLOY_USE_VPN=${DEPLOY_USE_VPN}
+EOF
   fi
 }
 
@@ -102,11 +139,15 @@ load_ghcr_token() {
 
 apply_release() {
   export APP_IMAGE TELEGRAM_VPN_IMAGE
+  require_image_ref APP_IMAGE "$APP_IMAGE"
+  require_image_ref TELEGRAM_VPN_IMAGE "$TELEGRAM_VPN_IMAGE"
   compose config -q
   if [[ -n "${GHCR_USERNAME:-}" && -n "${GHCR_TOKEN:-}" ]]; then
     printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USERNAME" --password-stdin
   fi
-  compose pull
+  if [[ "$APP_IMAGE" == ghcr.io/* ]]; then
+    compose pull
+  fi
   compose up -d --no-build --wait --wait-timeout 180 postgres elasticsearch
   compose run --rm --no-deps migrate
   compose up -d --no-build --no-deps --wait --wait-timeout 180 \
@@ -141,12 +182,18 @@ rollback_previous() {
 : "${REVISION:?Set REVISION to the 40-character commit SHA}"
 : "${APP_IMAGE:?Set APP_IMAGE to the published app digest}"
 : "${TELEGRAM_VPN_IMAGE:?Set TELEGRAM_VPN_IMAGE to the published VPN digest}"
-DEPLOY_USE_VPN=${DEPLOY_USE_VPN:-false}
+COMPOSE_PROJECT_NAME=${COMPOSE_PROJECT_NAME:-parser-ecom}
+DEPLOY_USE_VPN=${DEPLOY_USE_VPN:-true}
+DEPLOY_CONFIRM_LIVE=${DEPLOY_CONFIRM_LIVE:-false}
 DRY_RUN=${DRY_RUN:-false}
 
 [[ "$REVISION" =~ ^[a-f0-9]{40}$ ]] || die "REVISION must be a 40-character SHA"
 [[ "$DEPLOY_USE_VPN" == "true" || "$DEPLOY_USE_VPN" == "false" ]] ||
   die "DEPLOY_USE_VPN must be true or false"
+[[ "$DEPLOY_CONFIRM_LIVE" == "true" || "$DEPLOY_CONFIRM_LIVE" == "false" ]] ||
+  die "DEPLOY_CONFIRM_LIVE must be true or false"
+[[ "$COMPOSE_PROJECT_NAME" =~ ^[a-z0-9][a-z0-9_-]*$ ]] ||
+  die "COMPOSE_PROJECT_NAME is invalid"
 require_digest APP_IMAGE "$APP_IMAGE"
 require_digest TELEGRAM_VPN_IMAGE "$TELEGRAM_VPN_IMAGE"
 
@@ -183,10 +230,16 @@ command -v docker >/dev/null || die "docker is not installed"
 docker compose version >/dev/null || die "Docker Compose v2 is required"
 command -v curl >/dev/null || die "curl is not installed"
 
+if live_stack_running && [[ ! -f current-release && "$DEPLOY_CONFIRM_LIVE" != "true" ]]; then
+  die "live Compose project $COMPOSE_PROJECT_NAME is running; set DEPLOY_CONFIRM_LIVE=true after a backup"
+fi
+
 mkdir -p releases
-if [[ -f docker-compose.yml ]]; then
+if [[ -f current-release && -f docker-compose.yml ]]; then
   rm -rf releases/previous
   save_release releases/previous
+elif live_stack_running; then
+  snapshot_local_images
 fi
 install_incoming
 

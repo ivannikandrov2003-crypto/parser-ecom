@@ -57,11 +57,11 @@ jobs:
           SSH_USER: ${{ secrets.SSH_USER }}
           SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
           SSH_KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}
-          DEPLOY_PATH: ${{ secrets.DEPLOY_PATH }}
+          DEPLOY_PATH: ${{ secrets.DEPLOY_PATH || vars.DEPLOY_PATH || '/home/shib1e/parser-ecom' }}
         run: |
           set -euo pipefail
           missing=()
-          for name in SSH_HOST SSH_USER SSH_PRIVATE_KEY SSH_KNOWN_HOSTS DEPLOY_PATH; do
+          for name in SSH_HOST SSH_USER SSH_PRIVATE_KEY SSH_KNOWN_HOSTS; do
             if [[ -z "${!name}" ]]; then
               missing+=("$name")
             fi
@@ -97,16 +97,19 @@ jobs:
           TELEGRAM_VPN_IMAGE: ${{ inputs.telegram_vpn_image }}
           SSH_HOST: ${{ secrets.SSH_HOST }}
           SSH_USER: ${{ secrets.SSH_USER }}
-          DEPLOY_PATH: ${{ secrets.DEPLOY_PATH }}
-          COMPOSE_PROJECT_NAME: ${{ vars.COMPOSE_PROJECT_NAME }}
-          DEPLOY_USE_VPN: ${{ vars.DEPLOY_USE_VPN }}
+          DEPLOY_PATH: ${{ secrets.DEPLOY_PATH || vars.DEPLOY_PATH || '/home/shib1e/parser-ecom' }}
+          COMPOSE_PROJECT_NAME: ${{ vars.COMPOSE_PROJECT_NAME || 'parser-ecom' }}
+          DEPLOY_USE_VPN: ${{ vars.DEPLOY_USE_VPN || 'true' }}
+          DEPLOY_CONFIRM_LIVE: ${{ vars.DEPLOY_CONFIRM_LIVE || 'false' }}
           SSH_PORT: ${{ vars.SSH_PORT }}
           GHCR_USERNAME: ${{ secrets.GHCR_USERNAME }}
           GHCR_TOKEN: ${{ secrets.GHCR_TOKEN }}
         run: |
           set -euo pipefail
           SSH_PORT=${SSH_PORT:-22}
-          DEPLOY_USE_VPN=${DEPLOY_USE_VPN:-false}
+          DEPLOY_USE_VPN=${DEPLOY_USE_VPN:-true}
+          DEPLOY_CONFIRM_LIVE=${DEPLOY_CONFIRM_LIVE:-false}
+          COMPOSE_PROJECT_NAME=${COMPOSE_PROJECT_NAME:-parser-ecom}
           ssh_opts=(-i "$HOME/.ssh/deploy_key" -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -p "$SSH_PORT")
           scp_opts=(-i "$HOME/.ssh/deploy_key" -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -P "$SSH_PORT")
           remote="${SSH_USER}@${SSH_HOST}"
@@ -126,10 +129,9 @@ jobs:
             "APP_IMAGE=$(printf '%q' "$APP_IMAGE")"
             "TELEGRAM_VPN_IMAGE=$(printf '%q' "$TELEGRAM_VPN_IMAGE")"
             "DEPLOY_USE_VPN=$(printf '%q' "$DEPLOY_USE_VPN")"
+            "DEPLOY_CONFIRM_LIVE=$(printf '%q' "$DEPLOY_CONFIRM_LIVE")"
+            "COMPOSE_PROJECT_NAME=$(printf '%q' "$COMPOSE_PROJECT_NAME")"
           )
-          if [[ -n "${COMPOSE_PROJECT_NAME}" ]]; then
-            remote_env+=("COMPOSE_PROJECT_NAME=$(printf '%q' "$COMPOSE_PROJECT_NAME")")
-          fi
           if [[ -n "${GHCR_USERNAME}" ]]; then
             remote_env+=("GHCR_USERNAME=$(printf '%q' "$GHCR_USERNAME")")
           fi

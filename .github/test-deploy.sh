@@ -44,7 +44,7 @@ printf 'APP_PORT=127.0.0.1:8000\n' > "$workdir/.env"
 chmod 600 "$workdir/.env"
 
 if ! env DEPLOY_PATH="$workdir" REVISION="$revision" APP_IMAGE="$app_image" \
-  TELEGRAM_VPN_IMAGE="$vpn_image" DRY_RUN=true bash "$script"; then
+  TELEGRAM_VPN_IMAGE="$vpn_image" DEPLOY_USE_VPN=false DRY_RUN=true bash "$script"; then
   fail "dry run with Compose files and .env"
 fi
 echo "PASS: dry run"

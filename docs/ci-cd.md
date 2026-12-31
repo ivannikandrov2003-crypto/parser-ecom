@@ -1,6 +1,6 @@
-# CI и подключение CD
+# CI и CD
 
-**Готово:** [workflow CI](../.github/workflows/ci.yml), [проверка запуска](../.github/smoke.sh) и выбор готовых образов через Compose. **Остаётся разработчику CD:** подключить сервер, настроить секреты, запуск деплоя, проверку результата и откат. CI не обращается к серверу.
+**Готово:** [workflow CI](../.github/workflows/ci.yml), [проверка запуска](../.github/smoke.sh), выбор готовых образов через Compose и [деплой](../.github/workflows/deploy.yml) после публикации в GHCR. Сервер, каталог релиза и секреты задаёт владелец окружения. Репозиторий не хранит хост, путь установки и ключи.
 
 ## Когда запускать деплой
 
@@ -8,7 +8,7 @@
 | --- | --- | --- | --- |
 | PR в `main` | Да | Нет | Нет |
 | Группа слияния в очереди GitHub | Да | Нет | Нет |
-| Push в `main`, включая merge | Да | После всех проверок | После публикации обоих образов |
+| Push в `main`, включая merge | Да | После всех проверок | После публикации обоих образов, если `revision` всё ещё вершина `main` |
 | Ошибка проверки или публикации | Запуск завершается ошибкой | Возможна частичная публикация | Нет |
 
 ## Что проверяет Build and test
@@ -25,7 +25,7 @@
 
 ## Защита main и права
 
-Для `main` включены обязательный PR, актуальность ветки и обязательная проверка **Build and test** от GitHub Actions. Правило действует и для администраторов. Обязательных одобрений ревьюеров нет. Если меняете `jobs.verify.name`, синхронно обновите имя required check в настройках защиты ветки. Задание **Publish to GHCR** на PR пропускается, его не нужно делать обязательным.
+Для `main` включены обязательный PR, актуальность ветки и обязательная проверка **Build and test** от GitHub Actions. Правило действует и для администраторов. Обязательных одобрений ревьюеров нет. Если меняете `jobs.verify.name`, синхронно обновите имя required check в настройках защиты ветки. Задания **Publish to GHCR** и **Deploy to production** на PR пропускаются, их не нужно делать обязательными.
 
 Для PR, включая форки, используется `pull_request` с `contents: read`. Участникам, впервые присылающим изменения из форка, требуется разрешение на запуск. Сначала проверьте изменения workflow и скриптов. CI не использует секреты сервера. Для очереди слияния предусмотрен `merge_group` с событием `checks_requested`. Сама очередь в репозитории не включена.
 
@@ -52,55 +52,61 @@
 
 После первого слияния проверьте в [Actions](https://github.com/ivannikandrov2003-crypto/parser-ecom/actions) результат **Publish to GHCR** и обе ссылки в Summary. Если публикация возвращает 403, проверьте доступ репозитория на запись в настройках каждого пакета **Manage Actions access** и политики организации. Проверьте видимость пакетов перед выдачей доступа серверу.
 
-## Как подключить CD
+## Как устроен CD
 
-Создайте `.github/workflows/deploy.yml` с триггером `workflow_call` и тремя обязательными строковыми входами `revision`, `app_image`, `telegram_vpn_image`. После создания файла добавьте под `jobs` в CI на одном уровне с `verify` следующий блок.
+После успешного **Publish to GHCR** CI вызывает [`.github/workflows/deploy.yml`](../.github/workflows/deploy.yml) с `revision`, `app_image` и `telegram_vpn_image`. Отдельного триггера `push` у CD нет. Задание работает в GitHub Environment `production`, в группе `production-deploy`, без отмены уже начатого релиза. Если к старту деплоя `main` уже указывает на другой коммит, запуск пропускается и сервер не меняется.
 
-```yaml
-  deploy:
-    needs: publish
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    permissions:
-      contents: read
-      packages: read
-    uses: ./.github/workflows/deploy.yml
-    with:
-      revision: ${{ github.sha }}
-      app_image: ${{ needs.publish.outputs.app_image }}
-      telegram_vpn_image: ${{ needs.publish.outputs.telegram_vpn_image }}
-```
+Workflow читает секреты и переменные только по имени. Значения в git не кладутся.
 
-Зависимость `needs` блокирует запуск при ошибке CI. Не добавляйте отдельный триггер `push` в CD. Внутри вызываемого workflow задайте для задания `environment: production` и общую группу `concurrency` с `cancel-in-progress: false`. Перед изменениями на сервере сравните `revision` с текущей вершиной `main`, чтобы запоздавший запуск не откатил новый релиз.
+Секреты Environment `production`:
+
+| Имя | Назначение |
+| --- | --- |
+| `SSH_HOST` | Хост сервера |
+| `SSH_USER` | Пользователь SSH |
+| `SSH_PRIVATE_KEY` | Закрытый ключ деплоя, не ключ из git |
+| `SSH_KNOWN_HOSTS` | Строки `known_hosts` сервера, сверенные по доверенному каналу |
+| `DEPLOY_PATH` | Необязательно. По умолчанию `/home/shib1e/parser-ecom` |
+| `GHCR_USERNAME` | Необязательно: пакеты текущего репозитория читаются без логина |
+| `GHCR_TOKEN` | Необязательно, PAT с `read:packages` |
+
+Переменные Environment `production`:
+
+| Имя | Назначение |
+| --- | --- |
+| `DEPLOY_PATH` | Каталог Compose, если не задан одноимённый секрет |
+| `COMPOSE_PROJECT_NAME` | По умолчанию `parser-ecom`. Другое имя создаст новые тома |
+| `DEPLOY_USE_VPN` | По умолчанию `true`: текущий стек запущен с [docker-compose.vpn.yml](../docker-compose.vpn.yml) |
+| `DEPLOY_CONFIRM_LIVE` | По умолчанию `false`. Первый выкат на уже работающий стек без этого флага останавливается |
+| `SSH_PORT` | Порт SSH. По умолчанию `22` |
+
+Пока обязательные SSH-секреты пусты, деплой завершается ошибкой и к серверу не подключается. Даже после их добавления первый релиз не пересоздаёт живые контейнеры, пока `DEPLOY_CONFIRM_LIVE` не равен `true`.
 
 ### Подготовка сервера
 
-- Установите Docker с Compose v2 или новее. Выберите постоянные каталог и имя проекта Compose. При переносе существующей установки сохраните имя проекта, иначе Compose создаст новые тома.
-- Для SSH заведите в GitHub Environment `production` секреты `SSH_HOST`, `SSH_USER`, `SSH_PRIVATE_KEY`, `SSH_KNOWN_HOSTS`. Сверьте ключ хоста по доверенному каналу. Для приватного GHCR дайте серверу доступ на чтение обоих пакетов, например через отдельную учётную запись с PAT classic с `read:packages` и `docker login ghcr.io --password-stdin`.
-- Доставляйте из `revision` как минимум [docker-compose.yml](../docker-compose.yml), [SQL для создания ролей](../docker/postgres-roles.sql) в каталоге `docker/` и при необходимости VPN-оверлей. SQL инициализирует роли только на пустом томе. Изменение пароля в файле окружения не обновляет существующую роль.
-- Храните на сервере `.env` с правами 600 по [образцу](../.env.example). Задайте уникальные `NEWS_DB_PASSWORD`, `NEWS_WEB_PASSWORD`, `NEWS_PARSER_PASSWORD`, `NEWS_AI_PASSWORD`, `NEWS_CLEANUP_PASSWORD`. Заполните данные GigaChat, TDLib, Telegram, SMTP и администратора для используемых функций. На стенде отключите публикации через `TELEGRAM_PUBLISH_ENABLED=false` и не задавайте почтовые доступы.
-- За HTTPS-прокси на том же хосте задайте `APP_PORT=127.0.0.1:8000`. Текущий Compose использует только `APP_PORT` и игнорирует `APP_BIND_IP`. PostgreSQL и Elasticsearch оставьте во внутренней сети. Для VPN нужны каталог `vpn/` с профилями, устройство `/dev/net/tun` и `NET_ADMIN`.
+- Установите Docker с Compose v2 или новее, `curl` и откройте SSH для ключа из `SSH_PRIVATE_KEY`. Текущий сервер уже держит стек в `/home/shib1e/parser-ecom` под проектом `parser-ecom`.
+- Положите `.env` с правами 600 по [образцу](../.env.example). CD этот файл не создаёт и не перезаписывает.
+- Задайте уникальные `NEWS_DB_PASSWORD`, `NEWS_WEB_PASSWORD`, `NEWS_PARSER_PASSWORD`, `NEWS_AI_PASSWORD`, `NEWS_CLEANUP_PASSWORD`. Заполните данные GigaChat, TDLib, Telegram, SMTP и администратора для используемых функций. На стенде отключите публикации через `TELEGRAM_PUBLISH_ENABLED=false` и не задавайте почтовые доступы.
+- За HTTPS-прокси на том же хосте задайте `APP_PORT=127.0.0.1:8000`. Текущий Compose использует только `APP_PORT` и игнорирует `APP_BIND_IP`. PostgreSQL и Elasticsearch оставьте во внутренней сети. Для VPN положите профили в `DEPLOY_PATH/vpn/`, нужны `/dev/net/tun` и `NET_ADMIN`.
+- Если пакеты GHCR закрыты, сервер должен уметь их читать: либо через секреты `GHCR_USERNAME` и `GHCR_TOKEN`, либо через заранее выполненный `docker login ghcr.io`.
+- SQL [`docker/postgres-roles.sql`](../docker/postgres-roles.sql) создаёт роли только на пустом томе. Смена пароля в `.env` уже существующую роль не обновляет.
 
 ### Порядок релиза и откат
 
-Сохраните предыдущие digest и версию Compose, сделайте резервную копию БД. Для несовместимых миграций заранее остановите старые воркеры и переведите сайт в режим обслуживания. Пример команд на сервере для Bash, где CD уже экспортировал ссылки на образы из входов.
+CD копирует Compose-файлы во временный каталог `releases/incoming`, затем [`deploy-remote.sh`](../.github/deploy-remote.sh) сохраняет текущий релиз в `releases/previous`, подставляет новые файлы и выполняет:
 
 ```bash
-set -euo pipefail
-: "${APP_IMAGE:?missing app digest}"
-dc=(docker compose -f docker-compose.yml)
-# При использовании VPN раскомментируйте обе строки
-# : "${TELEGRAM_VPN_IMAGE:?missing VPN digest}"
-# dc+=(-f docker-compose.vpn.yml)
-"${dc[@]}" config -q
-"${dc[@]}" pull
-"${dc[@]}" up -d --no-build --wait --wait-timeout 180 postgres elasticsearch
-"${dc[@]}" run --rm --no-deps migrate
-"${dc[@]}" up -d --no-build --no-deps --wait --wait-timeout 120 app parser ai telegram email cleanup
-"${dc[@]}" ps -a
+docker compose pull
+docker compose up -d --no-build --wait --wait-timeout 180 postgres elasticsearch
+docker compose run --rm --no-deps migrate
+docker compose up -d --no-build --no-deps --wait --wait-timeout 180 \
+  app parser ai longread-worker telegram email cleanup
 curl -fsS -o /dev/null http://127.0.0.1:8000/healthz
 ```
 
-Измените адрес проверки при другом порте. После релиза проверьте внешний HTTPS, логи и перезапуски воркеров. Уведомляйте команду об ошибках и сохраняйте SHA и digest успешного релиза. При ошибке миграции остановите деплой. При сбое новой версии верните предыдущие ссылки и Compose, если схема совместима. Мигратор применяет SQL только вперёд. Для несовместимой схемы подготовьте исправляющую миграцию или согласованное восстановление из копии. Сохраняйте тома `postgres-data`, `elasticsearch-data` и `tdlib-session`. На сервере не выполняйте `down -v`.
+Адрес проверки берётся из `APP_PORT` в серверном `.env`. После релиза проверьте внешний HTTPS, логи и перезапуски воркеров. Успешные SHA и digest пишутся в `current-release` без секретов приложения.
+
+При ошибке миграции или healthcheck деплой останавливается. Если есть `releases/previous`, скрипт возвращает предыдущие Compose-файлы и digest. Для первого перехода с локальных образов `parser-ecom-app` и `parser-ecom-telegram-vpn` CD сохраняет их как `parser-ecom-rollback-*:previous`. Мигратор применяет SQL только вперёд: при несовместимой схеме нужна исправляющая миграция или восстановление из копии БД. Перед первым боевым релизом сделайте резервную копию данных. Сохраняйте тома `postgres-data`, `elasticsearch-data` и `tdlib-session`. На сервере не выполняйте `down -v`. Первый выкат с текущего `main` обновит код с `a82a1d6` и добавит сервис `longread-worker`.
 
 ## Локальная проверка из корня репозитория
 
@@ -111,6 +117,7 @@ uvx --from ruff==0.17.8 bash .github/quality.sh origin/main
 docker compose --env-file /dev/null config -q
 docker compose --env-file /dev/null -f docker-compose.yml -f docker-compose.local.yml config -q
 docker compose --env-file /dev/null -f docker-compose.yml -f docker-compose.vpn.yml config -q
+bash .github/test-deploy.sh
 docker build -t parser-ci:app .
 docker run --rm --init --shm-size=1g -e RUN_PLAYWRIGHT_TEST=1 \
   -v "$PWD/tests:/opt/parser-ecom/tests:ro" parser-ci:app python -m unittest discover -s tests -v

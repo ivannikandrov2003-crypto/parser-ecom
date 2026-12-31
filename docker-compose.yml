@@ -59,6 +59,8 @@ services:
     environment:
       <<: *db-environment
       PGUSER: news_web
+      ES_URL: http://elasticsearch:9200
+      NEWS_AUTHOR_STYLE: ${NEWS_AUTHOR_STYLE:-off}
       PGPASSWORD: ${NEWS_WEB_PASSWORD:-local-web}
       ADMIN_USERNAME: ${ADMIN_USERNAME:-admin}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}

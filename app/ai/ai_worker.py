@@ -12,6 +12,7 @@ from psycopg.types.json import Jsonb
 from config import ES_URL, LOG_LEVEL, NEWS_DUPLICATE_MIN_MATCHES
 
 from ..database import connect_async
+from ..backend.feed_search import sync_feed
 from ..backend.search import sync_next
 from .gigachat_client import GigaChatClient, GigaChatError, GigaChatResponseError
 from .settings import AI_POLL_SECONDS, NEWS_MAX_KEYWORDS
@@ -71,8 +72,7 @@ async def save_classification(db, article, *, is_ecom, summary, keywords):
     )
     if not updated.rowcount:
         return
-    logger.info("Классификация raw_news_id=%s, попытка=%s, ecom=%s",
-                article["id"], article["attempts"], is_ecom)
+    logger.info("Классификация raw_news_id=%s, попытка=%s, ecom=%s", article["id"], article["attempts"], is_ecom)
 
 
 async def classify_next(db, giga):
@@ -82,16 +82,25 @@ async def classify_next(db, giga):
 
     try:
         result = await asyncio.to_thread(
-            giga.classify, article["header"], article["text"], is_feed_excerpt=article["is_feed_excerpt"],
+            giga.classify,
+            article["header"],
+            article["text"],
+            is_feed_excerpt=article["is_feed_excerpt"],
         )
         await save_classification(
-            db, article, is_ecom=result.is_ecom, summary=result.text, keywords=result.keywords,
+            db,
+            article,
+            is_ecom=result.is_ecom,
+            summary=result.text,
+            keywords=result.keywords,
         )
     except GigaChatError as error:
         logger.warning("Классификация raw_news_id=%s, попытка=%s: %s", article["id"], article["attempts"], error)
         provider_unavailable = error.status_code in {400, 401, 402, 403, 404, 422, 429}
         await release_for_retry(
-            db, article, invalid_response=isinstance(error, GigaChatResponseError),
+            db,
+            article,
+            invalid_response=isinstance(error, GigaChatResponseError),
             minimum_delay=60 if provider_unavailable else 5,
         )
         if provider_unavailable:
@@ -122,10 +131,10 @@ async def run():
             giga = None
 
         async with AsyncElasticsearch(ES_URL, request_timeout=5, max_retries=0) as elastic:
-            if giga is None:
-                await run_queue(sync_next, elastic)
-            else:
-                await asyncio.gather(run_queue(classify_next, giga), run_queue(sync_next, elastic))
+            queues = [run_queue(sync_next, elastic), run_queue(sync_feed, elastic)]
+            if giga is not None:
+                queues.append(run_queue(classify_next, giga))
+            await asyncio.gather(*queues)
 
 
 def main():

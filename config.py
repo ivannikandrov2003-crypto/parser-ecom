@@ -27,14 +27,13 @@ TELEGRAM_BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
 TELEGRAM_PROXY = os.getenv("PROXY_URL", "").strip() or os.getenv("TELEGRAM_PROXY", "").strip() or None
 TELEGRAM_CHANNEL_ID = os.getenv("TELEGRAM_CHANNEL_ID", "").strip()
 TELEGRAM_PUBLISH_ENABLED = os.getenv("TELEGRAM_PUBLISH_ENABLED", "true").strip().lower() == "true"
-TELEGRAM_CONFIGURED = TELEGRAM_PUBLISH_ENABLED and bool(TELEGRAM_CHANNEL_ID and (
-    TELEGRAM_BOT_TOKEN or os.getenv("TELEGRAM_TOKEN_CONFIGURED") == "true"
-))
+TELEGRAM_CONFIGURED = TELEGRAM_PUBLISH_ENABLED and bool(
+    TELEGRAM_CHANNEL_ID and (TELEGRAM_BOT_TOKEN or os.getenv("TELEGRAM_TOKEN_CONFIGURED") == "true")
+)
 TELEGRAM_CHANNEL_NAME = os.getenv("TELEGRAM_CHANNEL_NAME", "").strip() or "Новости e-commerce"
 TELEGRAM_CHANNEL_USERNAME = os.getenv("TELEGRAM_CHANNEL_USERNAME", "").strip().removeprefix("@") or "hikollegi_lite"
 TELEGRAM_CHANNEL_URL = (
-    f"https://t.me/{TELEGRAM_CHANNEL_USERNAME}"
-    if fullmatch(r"[a-zA-Z0-9_]{1,32}", TELEGRAM_CHANNEL_USERNAME) else None
+    f"https://t.me/{TELEGRAM_CHANNEL_USERNAME}" if fullmatch(r"[a-zA-Z0-9_]{1,32}", TELEGRAM_CHANNEL_USERNAME) else None
 )
 
 # ---------- ИСТОЧНИКИ RSS ----------
@@ -108,7 +107,17 @@ HTML_SOURCES = {
 }
 
 PLAYWRIGHT_SOURCES = {
-    "Forbes", "Т–Ж", "Лента", "ВинЛаб", "Т-Банк", "Альфа-Банк", "Сбер", "ВТБ", "Магнит", "Metro", "М.Видео",
+    "Forbes",
+    "Т–Ж",
+    "Лента",
+    "ВинЛаб",
+    "Т-Банк",
+    "Альфа-Банк",
+    "Сбер",
+    "ВТБ",
+    "Магнит",
+    "Metro",
+    "М.Видео",
 }
 
 # ---------- ПУБЛИЧНЫЕ TELEGRAM-КАНАЛЫ ----------
@@ -269,3 +278,6 @@ NEWS_SEARCH_INDEX = os.getenv("NEWS_SEARCH_INDEX", "ecom-keywords-v1")
 NEWS_DUPLICATE_SCORE = float(os.getenv("NEWS_DUPLICATE_SCORE", "0.5"))
 NEWS_DUPLICATE_MIN_MATCHES = int(os.getenv("NEWS_DUPLICATE_MIN_MATCHES", "2"))
 NEWS_CLEANUP_INTERVAL_MINUTES = int(os.getenv("NEWS_CLEANUP_INTERVAL_MINUTES", "60"))
+
+# Стиль полных версий для сайта. off отключает очередь.
+NEWS_AUTHOR_STYLE = os.getenv("NEWS_AUTHOR_STYLE", "off")

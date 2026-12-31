@@ -154,7 +154,7 @@ async def change(news_id: int, edit: Change):
                 422,
                 reason.removeprefix("Value error, ")
                 if reason.startswith("Value error")
-                else "Нужны заголовок 10–600 знаков, текст 1200–7000 знаков и 2–6 разделов с названиями по 5–120 знаков",
+                else "Нужны заголовок 10–600 знаков, текст 400–7000 знаков и 2–6 разделов с названиями по 5–120 знаков",
             ) from None
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from None
@@ -207,9 +207,9 @@ async def comparison(request: Request, news_id: int | None = None):
         rows = await (
             await db.execute(
                 """
-            SELECT l.news_id,n.text,r.source,l.state,l.last_error,l.baseline_id,
+            SELECT l.news_id,n.text,r.source,l.state,l.last_error,
                    (SELECT max(v.id) FROM longread_versions v WHERE v.news_id=l.news_id
-                    AND v.prompt_version='ecom-2' AND v.review IS NOT NULL) candidate
+                    AND v.prompt_version IN ('ecom-2','ecom-2.1') AND v.review IS NOT NULL) candidate
             FROM longreads l JOIN news n ON n.id=l.news_id JOIN raw_news r ON r.id=n.raw_news_id
             WHERE r.checked AND r.published_at >= (%s::date::timestamp AT TIME ZONE 'Europe/Moscow')
             ORDER BY r.published_at DESC,l.news_id DESC
@@ -224,20 +224,17 @@ async def comparison(request: Request, news_id: int | None = None):
         )
         if news_id is not None and not current:
             raise HTTPException(404)
-        versions = []
-        if current:
-            for field in ("baseline_id", "candidate"):
-                versions.append(
-                    await (
-                        await db.execute(
-                            "SELECT * FROM longread_versions WHERE news_id=%s AND id=%s",
-                            (current["news_id"], current[field]),
-                        )
-                    ).fetchone()
+        version = None
+        if current and current["candidate"]:
+            version = await (
+                await db.execute(
+                    "SELECT * FROM longread_versions WHERE news_id=%s AND id=%s",
+                    (current["news_id"], current["candidate"]),
                 )
+            ).fetchone()
     return templates.TemplateResponse(
         request=request,
         name="admin/comparison.html",
         headers=NO_CACHE,
-        context=dict(rows=rows, current=current, versions=versions),
+        context=dict(rows=rows, current=current, version=version),
     )

@@ -1,7 +1,7 @@
 """Grounded editorial pipeline. All passes use the same Lite deployment."""
 
 import asyncio
-from .gigachat_client import GigaChatResponseError
+from .gigachat_client import GigaChatResponseError, GigaChatError
 import json
 import re
 from collections import Counter
@@ -10,11 +10,12 @@ from typing import Annotated
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from .longread_generator import numbers, roots
+from .longread_evidence import supporting_context, unit_errors, metric_errors
 from .longread_schema import Article, PROMPTS, short_post
 from .research import research, document
 
 MODEL = "GigaChat-2"
-VERSION = "ecom-2"
+VERSION = "ecom-2.1"
 DIR = PROMPTS / "v2"
 EXAMPLES = json.loads((DIR / "examples.json").read_text())
 STOP = (DIR / "stop.txt").read_text().strip().splitlines()
@@ -58,19 +59,68 @@ class Review(Strict):
     style_score: int = Field(ge=1, le=10)
 
 
+class Verdict(Strict):
+    approved: bool
+    section: int
+    fragment: str
+    problem: str
+    style_score: int = Field(ge=1, le=10)
+
+    def review(self):
+        errors = []
+        if self.problem or self.fragment:
+            errors.append(
+                Issue(
+                    section=self.section,
+                    fragment=self.fragment,
+                    type="fact",
+                    problem=self.problem or "Нет подтверждения",
+                    action="Исправить по цитате",
+                )
+            )
+        return Review(approved=self.approved and not errors, errors=errors, style_score=self.style_score)
+
+
+class Candidate(Strict):
+    article: Article
+    parts: list[tuple[str, list[str]]]
+    report: dict
+    issues: list[Issue]
+    evidence: list[str]
+
+
+class Match(Strict):
+    id: str
+    quote: str = Field(min_length=30, max_length=500)
+
+
+class Related(Strict):
+    matches: list[Match] = Field(max_length=3)
+
+
 class Fix(Strict):
-    heading: str
-    paragraphs: list[str]
+    heading: str = Field(min_length=5, max_length=600)
+    paragraphs: list[Annotated[str, Field(min_length=1)]] = Field(max_length=2)
 
 
 def profile(size):
-    if size < 600:
-        return 1200, 1800, 2
-    if size < 1600:
-        return 1800, 2800, 3
-    if size < 3500:
-        return 2800, 4500, 4
-    return 4500, 7000, 5
+    if size < 400:
+        return 600, 1000, 2
+    if size < 1000:
+        return 1000, 1800, 3
+    if size < 2000:
+        return 1800, 3000, 4
+    return 2500, 5000, 5
+
+
+def related_sources(candidates, selection):
+    by_id = {s["id"]: s for s in candidates}
+    result = []
+    for match in selection.matches:
+        source = by_id.pop(match.id, None)
+        if source and match.quote in source["excerpt"]:
+            result.append(dict(source, id=f"S{len(result) + 2}", excerpt=match.quote))
+    return result
 
 
 def example(story):
@@ -96,7 +146,7 @@ def evidence(selection, units):
 
 def ask(client, stage, data, schema, usage, budget, limit=1200):
     system = (DIR / f"{stage}.md").read_text()
-    if stage in ("write", "repair"):
+    if stage in ("write", "brief", "repair"):
         system += "\nСтоп-лист: " + ", ".join(STOP)
     message = json.dumps(data, ensure_ascii=False)
     if sum(usage.values()) + len(system + message) // 2 + limit > budget:
@@ -119,9 +169,20 @@ CLAIMS = [
     for pattern in (
         r"ранее существовал\w*|прежде действовал\w*|раньше был\w*",
         r"един\w+ ставк\w*",
+        r"(?:первое|второе|третье) место делят|делят (?:первое|второе|третье) место",
+        r"в одно (?:нажатие|касание)|в один клик",
+        r"удвои\w*|вдвое|в два раза",
+        r"банковск\w+ реквизит\w*|данн\w+ карт\w*",
+        r"перейти по ссылк\w*|переход\w* по ссылк\w*",
+        r"личн\w+ данн\w*|персональн\w+ данн\w*",
+        r"причин\w* лидерства|благодаря (?:широк|удобств)\w*",
+        r"sms|смс|официальн\w+ сайт\w*",
+        r"срок\w* (?:оплат|платеж)\w*",
+        r"высок\w+ конкуренци\w*|риск\w* ухода",
+        r"почти половин\w*",
         r"инфляци\w*",
         r"санкци\w*",
-        r"комисси\w*",
+        r"комисси(?:я|и|ю|ей|ях|ям|ями)\b(?! США)",
         r"распределени\w* (?:доход|выручк|платеж)\w*",
         r"за (?:весь |последний |прошедший |прошлый )?год\b|по итогам года",
         r"по (?:мнению|оценкам|словам) эксперт\w*",
@@ -142,10 +203,20 @@ def local_issues(title, parts, contexts):
             )
 
         unsupported = numbers(text) - numbers(context)
+        for wrong in metric_errors(text, context):
+            flag("metric", wrong, "Изменён показатель, к которому относится процент")
+        for wrong in unit_errors(text, context):
+            flag("unit", wrong, "Единица измерения или валюта не совпадает с источником")
         for pattern in CLAIMS:
             match = pattern.search(text)
             if match and not pattern.search(context):
                 flag("evidence", match.group(), "Проверьте период или утверждение по цитатам раздела")
+        if (
+            re.search(r"\b(?:потратил[аи]?|израсходовал[аи]?)\b", text, re.I)
+            and re.search(r"\b(?:планиру\w*|готов\w* потратить|до \d+ млн.*закупк)", context, re.I)
+            and not re.search(r"\b(?:потратил[аи]?|израсходовал[аи]?)\b", context, re.I)
+        ):
+            flag("evidence", heading, "Запланированные расходы выданы за совершённые")
         for para in paragraphs:
             if not para.rstrip('»”"’)').endswith((".", "?", "!", "…")):
                 flag("incomplete", para[-75:], "Оборванная фраза")
@@ -168,11 +239,40 @@ def local_issues(title, parts, contexts):
     return issues
 
 
+def brief_issues(parts, contexts):
+    """For sparse sources require a concrete anchor in each factual sentence."""
+    issues = []
+    for i, (_, paragraphs) in enumerate(parts, 1):
+        for para in paragraphs:
+            for sentence in re.split(r"(?<=[.!?])\s+", para):
+                words = roots(sentence) - {"котор", "также", "однак", "поэто", "можно", "сегод", "этого", "только"}
+                if len(words) < 4 or re.search(
+                    r"\b(?:неизвестно|неясно|нельзя|не (?:ясно|указан\w*|сообща\w*|следует|означает|показыва\w*|отража\w*))\b",
+                    sentence,
+                    re.I,
+                ):
+                    continue
+                if len(words & roots(contexts[i])) < 2 and not numbers(sentence) & numbers(contexts[i]):
+                    issues.append(
+                        Issue(
+                            section=i,
+                            type="evidence",
+                            fragment=sentence[:160],
+                            problem="В исходнике нет опоры для этой фразы",
+                            action="Удалить подробности или заменить точным фактом из цитаты",
+                        )
+                    )
+    return issues
+
+
 async def compose(db, elastic, client, story, usage: Counter, budget, top_k):
     async def call(stage, data, schema, limit=1200):
         try:
             return await asyncio.to_thread(ask, client, stage, data, schema, usage, budget, limit)
         except GigaChatResponseError, ValidationError:
+            if stage == "check":
+                verdict = await asyncio.to_thread(ask, client, "verdict", data, Verdict, usage, budget, 800)
+                return verdict.review()
             return await asyncio.to_thread(
                 ask,
                 client,
@@ -188,42 +288,68 @@ async def compose(db, elastic, client, story, usage: Counter, budget, top_k):
     units = sentences(primary)
     selected = await call("facts", dict(post=story["post"], sentences=units), Facts, 1450)
     facts = evidence(selected, units)
-    sources = await research(db, elastic, story, top_k, subject=selected.company, event=selected.event)
+    candidates = await research(db, elastic, story, top_k, subject=selected.company, event=selected.event)
+    sources = [primary]
+    if candidates[1:]:
+        try:
+            related = await call(
+                "relevance",
+                dict(
+                    subject=selected.company,
+                    event=selected.event,
+                    facts=[f["quote"] for f in facts.values()],
+                    candidates=[{k: s[k] for k in ("id", "title", "date", "excerpt")} for s in candidates[1:]],
+                ),
+                Related,
+                900,
+            )
+            sources.extend(related_sources(candidates[1:], related))
+        except GigaChatResponseError, ValueError:
+            pass  # An unconfirmed connection is never used.
     history = {s["id"]: dict(title=s["title"], date=s["date"], quote=s["excerpt"]) for s in sources[1:]}
-    size = sum(len(f["quote"]) for f in facts.values()) + sum(min(len(s["quote"]), 500) for s in history.values())
-    low, high, count = profile(size)
+    # Archived material must not force additional sections.
+    count = profile(sum(len(f["quote"]) for f in facts.values()))[2]
 
     class Plan(Strict):
         sections: list[Topic] = Field(min_length=count, max_length=count)
 
     plan = await call("plan", dict(count=count, post=story["post"], facts=facts, previous=history), Plan)
-    contexts = [primary["title"] + " " + primary["excerpt"]]
+    primary_text = primary["title"] + "\n" + primary["excerpt"]
     briefs = []
-    for i, t in enumerate(plan.sections):
+    for t in plan.sections:
         chosen = [facts[k]["quote"] for k in dict.fromkeys(t.facts) if k in facts]
         if not chosen:
-            chosen = [list(facts.values())[i % len(facts)]["quote"]]
+            raise ValueError("Раздел плана не ссылается на выбранные факты")
+        if len(primary["excerpt"]) < 400:
+            chosen = [primary["excerpt"]]
         previous = {k: history[k] for k in t.previous if k in history}
         briefs.append(dict(heading=t.heading, primary=chosen, previous=previous))
-        contexts.append(" ".join(chosen + [s["quote"] for s in previous.values()]))
+    used = {key for b in briefs for key in b["previous"]}
+    sources = [primary] + [s for s in sources[1:] if s["id"] in used]
+    renumber = {s["id"]: f"S{i}" for i, s in enumerate(sources, 1)}
+    sources = [dict(s, id=renumber[s["id"]]) for s in sources]
+    contexts = [primary_text]
+    quotes = set()
+    for b in briefs:
+        b["previous"] = {renumber[k]: v for k, v in b["previous"].items()}
+        lines = b["primary"] + [s["quote"] for s in b["previous"].values()]
+        quotes.update(lines)
+        contexts.append("\n".join(lines))
+    low, high, _ = profile(sum(map(len, quotes)))
     sample = example(story)
-    minimum = low // (count * 2)
-    maximum = (high // count - 90) // 2
 
     class Paragraphs(Strict):
-        paragraphs: list[Annotated[str, Field(min_length=minimum, max_length=maximum + 80)]] = Field(
-            min_length=2, max_length=2
-        )
+        paragraphs: list[Annotated[str, Field(min_length=35, max_length=900)]] = Field(min_length=1, max_length=2)
 
     class Copy(Strict):
         sections: list[Paragraphs] = Field(min_length=count, max_length=count)
 
     draft = await call(
-        "write",
+        "brief" if low == 600 else "write",
         dict(
-            style_only=sample["sample"],
+            style_only="" if low == 600 else sample["sample"],
             plan=briefs,
-            paragraph_length=[minimum, maximum],
+            target_chars=[low, high],
             allowed_numbers=[sorted(numbers(context)) for context in contexts[1:]],
             topic=primary["title"],
         ),
@@ -233,73 +359,140 @@ async def compose(db, elastic, client, story, usage: Counter, budget, top_k):
     parts = [(t.heading, p.paragraphs) for t, p in zip(plan.sections, draft.sections, strict=True)]
     title = story["post"].strip() if short_post(story["post"]) else primary["title"]
     reports = []
-    for turn in range(2):
+    best = None
+    for turn in range(3):
+        evidence_text = [primary_text] + [
+            supporting_context(" ".join([h, *ps]), contexts[i], primary_text) for i, (h, ps) in enumerate(parts, 1)
+        ]
+        local = local_issues(title, parts, evidence_text)
+        if low == 600:
+            local.extend(brief_issues(parts, evidence_text))
+        warnings = [e.model_dump() for e in local if e.type in {"style", "heading"}]
+        issues = [e for e in local if e.type not in {"style", "heading"}]
         try:
             check = await call(
                 "check",
                 dict(
                     title=title,
                     source=primary["title"],
+                    date=primary["date"],
                     facts=[f["quote"] for f in facts.values()],
+                    title_evidence=supporting_context(title, "", primary_text),
                     sections=[
-                        dict(number=i, heading=h, paragraphs=ps, evidence=contexts[i])
+                        dict(number=i, heading=h, paragraphs=ps, evidence=evidence_text[i])
                         for i, (h, ps) in enumerate(parts, 1)
                     ],
                 ),
                 Review,
                 1900,
             )
-        except GigaChatResponseError, ValidationError:
-            reports.append(
-                dict(
-                    approved=False,
-                    style_score=None,
-                    errors=[
-                        dict(
-                            section=0,
-                            fragment="",
-                            type="check",
-                            problem="Не получен отчёт фактчекера",
-                            action="Проверить вручную",
-                        )
-                    ],
+        except GigaChatResponseError, ValueError:
+            if best:
+                break
+            check = Review(approved=False, style_score=1, errors=[])
+        issues.extend(check.errors)
+        if not check.approved and not check.errors:
+            issues.append(
+                Issue(
+                    section=0,
+                    fragment="",
+                    type="check",
+                    problem="Нет подтверждения фактчекера",
+                    action="Проверить вручную",
                 )
             )
-            break
-        issues = local_issues(title, parts, contexts) + check.errors
-        reports.append(
-            dict(
-                approved=check.approved and not issues,
-                style_score=check.style_score,
-                errors=[e.model_dump() for e in issues],
+        if check.style_score < 6 and (check.approved or check.errors):
+            warnings.append(
+                dict(section=0, type="style", fragment="", problem="Низкая оценка стиля", action="Перечитать текст")
             )
-        )
-        if reports[-1]["approved"]:
+        try:
+            article = render_copy(title, parts, briefs, sources)
+        except ValueError:
+            if not best and (not issues or turn == 2):
+                raise
+        else:
+            if not low <= len(article.body) <= high:
+                warnings.append(
+                    dict(
+                        section=0,
+                        type="length",
+                        fragment=str(len(article.body)),
+                        problem="Вне целевой длины",
+                        action="Проверить объём",
+                    )
+                )
+            report = dict(
+                approved=not issues,
+                style_score=check.style_score if check.approved or check.errors else None,
+                errors=[e.model_dump() for e in issues],
+                warnings=warnings,
+            )
+            reports.append(report)
+            if not best or (
+                len(issues) < len(best.issues)
+                and {e.section for e in issues} <= {e.section for e in best.issues}
+                and not any(
+                    e.type in {"incomplete", "unit", "number", "metric", "repeat"} and e not in best.issues
+                    for e in issues
+                )
+            ):
+                best = Candidate(article=article, parts=parts, report=report, issues=issues, evidence=evidence_text)
+            if not issues or any(e.type == "check" for e in issues):
+                break
+        if turn == 2:
             break
-        if not issues or turn:
-            break
+        if best:
+            title, parts, issues, evidence_text = best.article.ecom_title, best.parts, best.issues, best.evidence
+        original_title = title
+        revised = list(parts)
         for index in sorted({e.section for e in issues}):
             if not 0 <= index <= count:
-                raise ValueError("Некорректный номер раздела")
-            fix = await call(
-                "repair",
-                dict(
-                    number=index,
-                    original=parts[index - 1] if index else title,
-                    evidence=contexts[index],
-                    errors=[e.model_dump() for e in issues if e.section == index],
-                    allowed_numbers=sorted(numbers(contexts[index])),
-                    target_chars=low // count + 120,
-                ),
-                Fix,
-                1100,
-            )
+                continue
+            try:
+                fix = await call(
+                    "repair",
+                    dict(
+                        number=index,
+                        original=parts[index - 1] if index else title,
+                        evidence=evidence_text[index],
+                        errors=[e.model_dump() for e in issues if e.section == index],
+                        allowed_numbers=sorted(numbers(evidence_text[index])),
+                        target_chars=high // count,
+                    ),
+                    Fix,
+                    1100,
+                )
+            except GigaChatError, ValueError:
+                continue
             if index:
-                if not fix.paragraphs:
-                    raise ValueError("Пустая правка")
-                parts[index - 1] = (fix.heading, fix.paragraphs)
-            else:
+                if fix.paragraphs and len(fix.heading) <= 120:
+                    revised[index - 1] = (fix.heading, fix.paragraphs)
+            elif not fix.paragraphs:
                 title = fix.heading
+        if revised == parts and title == original_title:
+            # Never ask the checker to reconsider an unchanged rejected text.
+            if best:
+                break
+            raise ValueError("Не удалось исправить разбор")
+        parts = revised
+    if not best:
+        raise ValueError("Не удалось собрать корректный разбор")
+    if reports[-1] != best.report:
+        reports.append(dict(best.report, restored=True))
+    return (
+        best.article,
+        sources,
+        dict(
+            facts=list(facts.values()),
+            plan=briefs,
+            checks=reports,
+            example=sample["news_id"] if low != 600 else None,
+            target=[low, high],
+        ),
+    )
+
+
+def render_copy(title, parts, briefs, sources):
     blocks = []
     for (heading, paragraphs), brief in zip(parts, briefs, strict=True):
         if any(re.search(r"[\[\]#\n]", s) for s in [heading, *paragraphs]):
@@ -308,19 +501,4 @@ async def compose(db, elastic, client, story, usage: Counter, budget, top_k):
         blocks.append("## " + heading + "\n\n" + "\n\n".join(paragraphs) + " " + refs)
     article = Article(ecom_title=title, body="\n\n".join(blocks), subheadings=[h for h, _ in parts])
     article.references(sources)
-    if not low <= len(article.body) <= high:
-        reports[-1]["approved"] = False
-        reports[-1]["errors"].append(
-            dict(
-                section=0,
-                type="length",
-                fragment=str(len(article.body)),
-                problem="Вне целевой длины",
-                action="Отредактировать объём",
-            )
-        )
-    return (
-        article,
-        sources,
-        dict(facts=list(facts.values()), plan=briefs, checks=reports, example=sample["news_id"], target=[low, high]),
-    )
+    return article

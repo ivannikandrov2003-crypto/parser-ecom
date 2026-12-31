@@ -88,8 +88,11 @@ async def process(db, client, elastic=None):
             if not await lock.fetchone():
                 raise ValueError("Новость изменилась во время генерации")
             approved = report["checks"][-1]["approved"]
-            # Comparison jobs never displace the pinned editorial copy.
-            activate = approved and story["baseline_id"] is None
+            # Never replace an editor's work with an automatic draft.
+            editor = await db.execute(
+                "SELECT 1 FROM longread_versions WHERE news_id=%s AND status='draft' AND model_used='editor'", key[:1]
+            )
+            activate = approved and not await editor.fetchone()
             if activate:
                 await db.execute(
                     "UPDATE longread_versions SET status='archived' WHERE news_id=%s AND status='draft'", key[:1]
@@ -116,7 +119,7 @@ async def process(db, client, elastic=None):
                 tokens_used=tokens_used+%s WHERE news_id=%s AND claim_token=%s""",
                 (
                     "done" if approved else "failed",
-                    None if approved else "V2 требует правки. Замечания в сравнении версий",
+                    None if approved else "Нужна правка. Замечания в отчёте проверки.",
                     sum(usage.values()),
                     *key,
                 ),

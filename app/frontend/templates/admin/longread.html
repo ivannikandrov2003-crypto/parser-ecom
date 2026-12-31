@@ -14,18 +14,21 @@
 <main class="layout longread-editor">
     <a href="/admin/feed/?news_id={{ news.id }}">← К новости</a>
     <h2>Лонгрид №{{ news.id }}</h2>
-    {% if job.state != 'new' %}<a href="/admin/longreads/compare?news_id={{ news.id }}">Сравнить V1 и V2 →</a>{% endif %}
+    {% if job.state != 'new' %}<a href="/admin/longreads/compare?news_id={{ news.id }}">Отчёт проверки →</a>{% endif %}
     <p>{{ news.text }} — <a href="{{ news.source }}" target="_blank" rel="noopener noreferrer">{{ news.source_name }}</a></p>
     {% set busy = job.state in ('queued','running') %}
     <form class="post-form" data-longread data-version="{{ news.edit_version }}" data-revision="{{ job.revision }}">
         {% if selected %}<input type="hidden" name="from_version" value="{{ selected.id }}">
-        <p class="status">Редактируете копию. Сохранение заменит текущий черновик, оригинал останется в сравнении.</p>
-        {% if selected.review %}{% for issue in selected.review.checks[-1].errors %}
+        <p class="status">Редактируете копию. Сохранение заменит текущий черновик, оригинал останется в истории.</p>
+        {% endif %}
+        {% if article and article.review %}{% for issue in article.review.checks[-1].errors %}
         <p class="status" data-state="warning">{{ issue.problem }} · {{ issue.fragment }} · {{ issue.action }}</p>
-        {% endfor %}{% endif %}{% endif %}
+        {% endfor %}
+        {% for note in article.review.checks[-1].warnings %}<p class="status">Рекомендация · {{ note.problem }} · {{ note.fragment }}</p>{% endfor %}
+        {% endif %}
         <div class="editor-tools">
             {% if busy %}<span class="status" data-busy>{{ 'В очереди' if job.state == 'queued' else 'Идёт генерация и проверка' }} · попыток {{ job.attempts }} из 3</span><button type="button" class="button button--secondary" data-action="cancel">Отменить генерацию</button>
-            {% elif enabled %}<button type="button" class="button button--secondary" data-action="generate">{{ 'Сгенерировать V2' if article else 'Сгенерировать лонгрид' }}</button>{% endif %}
+            {% elif enabled %}<button type="button" class="button button--secondary" data-action="generate">{{ 'Сгенерировать заново' if article else 'Сгенерировать лонгрид' }}</button>{% endif %}
             {% if versions.published %}
             <a href="/news/{{ news.id }}/longread" target="_blank">Открыть публикацию ↗</a>
             <button type="button" class="button button--secondary" data-action="unpublish">Снять с публикации</button>
@@ -39,7 +42,7 @@
         <label>Текст · <span data-size></span> знаков из 7 000
             <textarea name="body" rows="18" maxlength="7000" placeholder="## Первый подзаголовок&#10;&#10;Текст раздела со ссылкой [S1]." {% if busy %}readonly{% endif %}>{{ article.body if article else '' }}</textarea>
         </label>
-        <p>От 1 200 до 7 000 знаков. Начните каждый из 2–6 разделов с «## » и подзаголовка. Укажите источник [S1] в тексте.</p>
+        <p>От 400 до 7 000 знаков. Начните каждый из 2–6 разделов с «## » и подзаголовка. Укажите источник [S1] в тексте.</p>
         <h3>Источники для сверки</h3>
         {% if article %}
         {% for s in article.sources %}

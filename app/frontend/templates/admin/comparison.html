@@ -3,13 +3,13 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex,nofollow">
-<title>Сравнение разборов · Маржа медиа</title>
+<title>Проверка лонгридов · Маржа медиа</title>
 <link rel="stylesheet" href="/static/feed.css"><link rel="stylesheet" href="/static/admin.css">
 </head><body>
 {% include "admin/header.html" %}
 <main class="layout comparison">
-<h2>Сравнение разборов</h2>
-<p>V2 готова для сравнения у {{ rows|selectattr('candidate')|list|length }} из {{ rows|length }} новостей · GigaChat-2 Lite</p>
+<h2>Проверка лонгридов</h2>
+<p>Текст подготовлен у {{ rows|selectattr('candidate')|list|length }} из {{ rows|length }} новостей · GigaChat-2 Lite</p>
 <p>Прошли проверку — {{ rows|selectattr('state','equalto','done')|selectattr('candidate')|list|length }} ·
 Требуют внимания — {{ rows|selectattr('state','equalto','failed')|list|length }} ·
 В очереди — {{ rows|selectattr('state','equalto','queued')|list|length }} ·
@@ -22,10 +22,10 @@
 {% endfor %}
 </select></label>
 <p><a href="/admin/news/{{ current.news_id }}/longread">Редактировать →</a> · <a href="{{ current.source }}" target="_blank" rel="noopener noreferrer">Первоисточник ↗</a></p>
-<div class="comparison-grid">
-{% for version in versions %}
+<div class="longread-report">
+
 <section>
-<h2>{{ 'V1 · исходная версия' if loop.first else 'V2 · новая генерация' }}</h2>
+<h2>Последняя генерация</h2>
 {% if version %}
 <p>{{ version.model_used }} · {{ version.body|length }} знаков · {{ version.input_tokens + version.output_tokens }} токенов</p>
 {% if version.review and not version.review.checks[-1].approved %}<p class="status" data-state="warning">Требует правки · в ленту не добавлено</p>{% endif %}
@@ -37,20 +37,21 @@
 {% for source in version.sources %}
 <p><a href="{{ source.url }}" target="_blank" rel="noopener noreferrer">[{{ source.id }}] {{ source.name }} · {{ source.date[:10] }}</a></p>
 {% endfor %}
-{% elif loop.first %}<p>Эта новость впервые обработана после перехода на V2.</p>
+
 {% else %}
 <p>{{ {'running':'Генерация…','queued':'В очереди','failed':'Нужна проверка'}.get(current.state,'Версия ещё не создана') }}</p>
 {% if current.last_error %}<p>{{ current.last_error }}</p>{% endif %}
 {% endif %}
 </section>
-{% endfor %}
 </div>
-{% if versions[1] and versions[1].review %}
-{% set report=versions[1].review %}
-<h2>Проверка V2</h2>
-<p>Цель {{ report.target[0] }}–{{ report.target[1] }} знаков · пример стиля №{{ report.example }}</p>
+{% if version and version.review %}
+{% set report=version.review %}
+<h2>Результаты проверки</h2>
+<p>Цель {{ report.target[0] }}–{{ report.target[1] }} знаков{% if report.example %} · пример стиля №{{ report.example }}{% endif %}</p>
 {% for check in report.checks %}
 <h3>Проход {{ loop.index }} · {{ 'пройден' if check.approved else 'нужны правки' }} · {{ ("оценка модели " ~ check.style_score ~ "/10") if check.style_score else "оценки нет" }}</h3>
+{% if check.restored %}<p>Сохранён лучший из проверенных вариантов.</p>{% endif %}
+{% for note in check.warnings %}<p>Рекомендация · {{ note.problem }} · {{ note.fragment }}</p>{% endfor %}
 {% for issue in check.errors %}<p><b>{{ 'Раздел ' ~ issue.section if issue.section else 'Заголовок' }}</b> «{{ issue.fragment }}» — {{ issue.problem }}. {{ issue.action }}</p>{% endfor %}
 {% endfor %}
 <details><summary>План и предыстория</summary>

@@ -45,7 +45,7 @@ def short_post(text):
 class Article(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     ecom_title: str = Field(min_length=10, max_length=600)
-    body: str = Field(min_length=1200, max_length=7000)
+    body: str = Field(min_length=400, max_length=7000)
     subheadings: list[Annotated[str, StringConstraints(min_length=5, max_length=120)]] = Field(
         min_length=2, max_length=6
     )

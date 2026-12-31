@@ -1,11 +1,15 @@
-<header class="masthead">
-    <div class="layout admin-header">
-        <h1>Админ-панель</h1>
-        <nav aria-label="Управление новостями">
-            <a href="{{ url_for('admin:dashboard').path }}"{% if section == "dashboard" %} aria-current="page"{% endif %}>Обзор</a>
-            <a href="{{ url_for('admin:editorial_feed').path }}"{% if editable %} aria-current="page"{% endif %}>Новости</a>
-            <a href="{{ url_for('admin:popularity').path }}"{% if section == "popularity" %} aria-current="page"{% endif %}>Популярность</a>
-        </nav>
-        <a href="{{ url_for('news_feed').path }}">Публичная лента ↗</a>
+<header class="site-header" id="top">
+    <div class="layout brand-row">
+        {% with feed_url=url_for('admin:dashboard').path, article=none %}{% include "brand.html" %}{% endwith %}
+        <p>Админ-панель</p>
+        <div class="header-tools">
+            <a class="public-link" href="{{ url_for('news_feed').path }}" aria-label="Публичная лента"><span>Публичная </span>лента ↗</a>
+            {% include "theme_button.html" %}
+        </div>
     </div>
+    <nav class="layout admin-nav" aria-label="Управление новостями">
+        <a href="{{ url_for('admin:dashboard').path }}"{% if section == "dashboard" %} aria-current="page"{% endif %}>Обзор</a>
+        <a href="{{ url_for('admin:editorial_feed').path }}"{% if editable %} aria-current="page"{% endif %}>Новости</a>
+        <a href="{{ url_for('admin:popularity').path }}"{% if section == "popularity" %} aria-current="page"{% endif %}>Популярность</a>
+    </nav>
 </header>

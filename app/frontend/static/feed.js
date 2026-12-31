@@ -42,6 +42,13 @@ for (const button of document.querySelectorAll("[data-copy]")) {
 }
 
 for (const form of document.querySelectorAll("[data-post-edit]")) {
+    const editor = form.closest(".news-card__editor");
+    const toggle = form.closest(".news-card").querySelector("[data-edit-toggle]");
+    function showEditor(open) {
+        editor.hidden = !open;
+        toggle.setAttribute("aria-expanded", String(open));
+    }
+    toggle.addEventListener("click", () => showEditor(editor.hidden));
     const title = form.elements.namedItem("title");
     const text = form.elements.namedItem("text");
     const save = form.querySelector("button");
@@ -49,7 +56,8 @@ for (const form of document.querySelectorAll("[data-post-edit]")) {
 
     form.addEventListener("reset", () => {
         status.textContent = "";
-        form.closest("details").open = false;
+        showEditor(false);
+        toggle.focus();
     });
 
     form.addEventListener("submit", async event => {
@@ -211,9 +219,37 @@ if (searchButton) {
     });
 }
 
+function initStory(story) {
+    const card = story.closest(".news-card");
+    const more = story.querySelector(".story__more");
+    const summary = story.querySelector("summary");
+    const setFull = full => {
+        story.classList.toggle("is-full", full);
+        more.setAttribute("aria-expanded", String(full));
+        more.textContent = full ? "Свернуть текст" : "Читать далее";
+    };
+    more.hidden = false;
+    story.classList.add("is-ready");
+    story.addEventListener("toggle", () => {
+        summary.textContent = story.open ? "Скрыть подробности" : "Подробнее";
+        if (!story.open) setFull(false);
+    });
+    more.addEventListener("click", () => {
+        const closing = story.classList.contains("is-full");
+        setFull(!closing);
+        if (closing && summary.getBoundingClientRect().top < 0) summary.scrollIntoView({block: "center"});
+    });
+    card.addEventListener("click", event => {
+        if (!event.target.closest(".news-card__summary") ||
+            event.target.closest("a") || window.getSelection().toString()) return;
+        story.open = !story.open;
+    });
+}
+
 function initCards(root) {
     root.querySelectorAll("[data-reactions]").forEach(initReactions);
     root.querySelectorAll("[data-events]").forEach(initSource);
+    root.querySelectorAll(".story").forEach(initStory);
 }
 initCards(document);
 

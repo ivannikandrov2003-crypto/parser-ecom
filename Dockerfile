@@ -25,6 +25,7 @@ RUN python -m playwright install --with-deps chromium \
     && install -m 0600 -o 10001 -g 10001 /dev/null /var/lib/parser-ecom/tdlib/.keep
 
 COPY app/ ./app/
+COPY output/system_prompt.md ./output/
 COPY bot.py config.py ./
 
 USER 10001:10001

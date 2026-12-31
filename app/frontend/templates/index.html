@@ -5,10 +5,10 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>{% if editable %}Управление новостями · {% endif %}Маржа медиа</title>
     <link rel="stylesheet" href="{{ url_for('static', path='feed.css').path }}">
-    {% if editable %}<link rel="stylesheet" href="/static/admin.css">{% endif %}
+    {% if editable %}<link rel="stylesheet" href="/static/admin.css?v=3">{% endif %}
     <script src="{{ url_for('static', path='feed.js').path }}" defer></script>
 </head>
-<body{% if not editable %} class="reader"{% endif %}>
+<body class="reader{% if editable %} admin{% endif %}">
     {% if editable %}
     {% include "admin/header.html" %}
     {% else %}
@@ -52,7 +52,7 @@
                 </div>
                 {% if editable %}<h2 class="news-card__title">{{ card.title }}</h2>{% endif %}
                 <div class="news-card__post">
-                    <p class="news-card__summary">{% for line in card.summary.rstrip('.').splitlines() %}{{ line }}{% if not loop.last %}<br>{% endif %}{% endfor %}, — <a class="news-card__link" href="{{ card.url }}" target="_blank" rel="noopener noreferrer">{{ card.source }}</a>.</p>
+                    <p class="news-card__summary">{% if card.reading_minutes and not editable %}<a class="summary-link" href="{{ url_for('longread',news_id=card.id).path }}">{% endif %}{% for line in card.summary.rstrip('.').splitlines() %}{{ line }}{% if not loop.last %}<br>{% endif %}{% endfor %}{% if card.reading_minutes and not editable %}</a>{% endif %}, — <a class="news-card__link" href="{{ card.url }}" target="_blank" rel="noopener noreferrer">{{ card.source }}</a>.</p>
                     {% if card.footnotes %}
                     <p class="news-card__footnotes" aria-label="Примечания из оригинальной публикации">{% for footnote in card.footnotes %}{{ footnote.marker }} {{ footnote.text }}{% if not loop.last %}<br>{% endif %}{% endfor %}</p>
                     {% endif %}
@@ -60,25 +60,44 @@
                         <p class="news-card__signature">⚡️ {% if channel_url %}<a href="{{ channel_url }}" target="_blank" rel="noopener noreferrer">{{ channel_name }}</a>{% else %}{{ channel_name }}{% endif %}</p>
                     {% endif %}
                 </div>
+                {% if not editable %}
+                {% if card.reading_minutes %}
+                {% with item=card %}{% include "read_analysis.html" %}{% endwith %}
+                {% elif card.review_state == 'failed' %}
+                <div class="read-analysis"><a href="/admin/news/{{ card.id }}/longread">Разбор требует проверки →</a></div>
+                {% elif card.review_state in ('queued', 'running') %}
+                <div class="read-analysis"><span>Разбор готовится…</span></div>
+                {% elif card.full_text %}
+                <details class="story">
+                    <summary>Подробнее</summary>
+                    <div class="story__body" id="story-{{ card.id }}">
+                        <div class="story__text">{% for paragraph in card.full_text.split('\n\n') %}<p>{{ paragraph }}</p>{% endfor %}</div>
+                        {% if card.full_footnotes %}
+                        <p class="news-card__footnotes">{% for note in card.full_footnotes %}{{ note.marker }} {{ note.text }}<br>{% endfor %}</p>
+                        {% endif %}
+                    </div>
+                    <button type="button" class="story__more" aria-controls="story-{{ card.id }}" aria-expanded="false" hidden>Читать далее</button>
+                </details>
+                {% endif %}
+                {% endif %}
                 <div class="news-card__actions">
                     {% if editable %}
-                    <button class="button button--secondary button--copy" type="button" data-copy><span>Скопировать</span></button>
+                    {% with item=card %}{% include "read_analysis.html" %}{% endwith %}
+                    <button class="button button--secondary compact-action" type="button" data-edit-toggle
+                            aria-controls="editor-{{ card.id }}" aria-expanded="{{ 'true' if single_post else 'false' }}" title="Редактировать">
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5 4 4M4 20l5-1L21 7a2.83 2.83 0 0 0-4-4L5 15z"/></svg>
+                        <span>Редактировать</span>
+                    </button>
+                    <button class="button button--secondary button--copy compact-action" type="button" data-copy title="Скопировать">
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="13" height="13" rx="2"/><path d="M15 5V4a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h1"/></svg>
+                        <span>Скопировать</span>
+                    </button>
                     {% endif %}
-                    <div class="reactions" role="group" aria-label="Оценка новости"
-                         data-reactions="{{ url_for('react_to_news', news_id=card.id).path }}">
-                        {% for value, icon, label, count in [('like', '👍', 'Лайк', card.likes), ('dislike', '👎', 'Дизлайк', card.dislikes)] %}
-                        <button class="reaction" type="button" aria-pressed="false" data-reaction="{{ value }}">
-                            <span class="reaction-icon" aria-hidden="true">{% if editable %}{{ icon }}{% else %}<svg viewBox="0 0 24 24"><path d="M7 10v11H3V10h4l4-5V2c3 0 4 2 3 7h5q3 0 2 4l-2 7q-.4 1-2 1H7"/></svg>{% endif %}</span>
-                            <span class="visually-hidden">{{ label }}</span>
-                            <span data-count>{{ count or "" }}</span>
-                        </button>
-                        {% endfor %}
-                    </div>
-                    <p class="reaction-status" role="status"></p>
+                    {% include "reactions.html" %}
                 </div>
                 {% if editable %}
-                <details class="news-card__editor"{% if single_post %} open{% endif %}>
-                    <summary class="button button--secondary">Редактировать</summary>
+                <div class="news-card__editor" id="editor-{{ card.id }}"{% if not single_post %} hidden{% endif %}>
+                    <a class="manage-link" href="{{ url_for('admin:manage_longread',news_id=card.id).path }}">{{ 'Редактировать лонгрид' if card.reading_minutes else 'Открыть редактор лонгрида' }} →</a>
                     <form class="post-form" data-post-edit="{{ url_for('admin:edit_post', news_id=card.id).path }}"
                           data-version="{{ card.edit_version }}">
                         <label for="edit-title-{{ card.id }}">Заголовок</label>
@@ -91,7 +110,7 @@
                         <button class="button button--secondary" type="reset">Отменить</button>
                         <p class="post-status" data-edit-status role="status"></p>
                     </form>
-                </details>
+                </div>
                 {% endif %}
             </article>
             {% endfor %}

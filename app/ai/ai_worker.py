@@ -9,12 +9,13 @@ from elasticsearch import AsyncElasticsearch
 from psycopg import Error
 from psycopg.types.json import Jsonb
 
-from config import ES_URL, LOG_LEVEL, NEWS_DUPLICATE_MIN_MATCHES
+from config import ES_URL, LOG_LEVEL, NEWS_AUTHOR_STYLE, NEWS_DUPLICATE_MIN_MATCHES
 
 from ..database import connect_async
 from ..backend.feed_search import sync_feed
 from ..backend.search import sync_next
 from .gigachat_client import GigaChatClient, GigaChatError, GigaChatResponseError
+from ..longreads import STYLES, expand_next
 from .settings import AI_POLL_SECONDS, NEWS_MAX_KEYWORDS
 
 logger = logging.getLogger(__name__)
@@ -134,6 +135,9 @@ async def run():
             queues = [run_queue(sync_next, elastic), run_queue(sync_feed, elastic)]
             if giga is not None:
                 queues.append(run_queue(classify_next, giga))
+                if NEWS_AUTHOR_STYLE in STYLES:
+                    writer = resources.enter_context(closing(GigaChatClient()))
+                    queues.append(run_queue(expand_next, writer, NEWS_AUTHOR_STYLE))
             await asyncio.gather(*queues)
 
 

@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="ru">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>{{ article.ecom_title }} · Маржа медиа</title>
+    {% if preview %}<meta name="robots" content="noindex,nofollow">
+    {% else %}
+    <link rel="canonical" href="{{ canonical }}">
+    <meta name="description" content="{{ description }}">
+    <meta property="og:type" content="article">
+    <meta property="og:title" content="{{ article.ecom_title }}">
+    <meta property="og:description" content="{{ description }}">
+    <meta property="og:url" content="{{ canonical }}">
+    <meta property="article:published_time" content="{{ metadata.datePublished }}">
+    <meta property="article:modified_time" content="{{ metadata.dateModified }}">
+    <script type="application/ld+json">{{ metadata|tojson }}</script>
+    {% endif %}
+    <link rel="stylesheet" href="/static/feed.css">
+    <link rel="stylesheet" href="/static/longread.css">
+    <script defer src="/static/feed.js"></script>
+    <script defer src="/static/longread.js"></script>
+</head>
+<body class="reader">
+{% include "feed_header.html" %}
+<main class="reading layout">
+    <nav class="reading-nav">
+        {% if local_draft %}<a href="/" data-return>← Все новости</a><strong>Черновик</strong><a href="/admin/news/{{ card.id }}/longread">Редактировать ↗</a>
+        {% elif preview %}<a href="/admin/news/{{ card.id }}/longread">← К редактору</a><strong>Черновик</strong>
+        {% else %}<a href="/" data-return>← Все новости</a><a href="#sources">Источники ↓</a>{% endif %}
+    </nav>
+    <article>
+        <header class="reading-header">
+            <div class="byline"><b>Разбор</b> · {{ date }} · {{ minutes }} мин чтения</div>
+            <h1>{{ article.ecom_title }}</h1>
+            <div class="byline">Источник · <a href="{{ sources[0].url }}" target="_blank" rel="noopener noreferrer">{{ sources[0].name }}</a></div>
+        </header>
+        {% for heading, paragraphs in blocks %}
+        <section>
+            <h2>{{ heading }}</h2>
+            {% for parts in paragraphs %}
+            <p>{% for part in parts %}{% if loop.index is even %}<sup><a href="#source-{{ part }}" aria-label="Источник {{ part }}">[{{ part }}]</a></sup>{% else %}{{ part }}{% endif %}{% endfor %}</p>
+            {% endfor %}
+        </section>
+        {% endfor %}
+        <section id="sources">
+            <h2>Источники</h2>
+            <ol>
+            {% for s in sources %}
+                <li id="source-{{ s.number }}" value="{{ s.number }}"><a href="{{ s.url }}" target="_blank" rel="noopener noreferrer">{{ s.name }} ↗</a> · {{ s.date }}</li>
+            {% endfor %}
+            </ol>
+        </section>
+        {% if not preview %}
+        <div class="news-card__actions">
+            {% include "reactions.html" %}
+            <button type="button" class="telegram" data-share>Поделиться</button>
+        </div>
+        {% endif %}
+    </article>
+    <nav class="reading-nav"><a href="/">← Все новости</a><a href="#top">Наверх ↑</a></nav>
+</main>
+</body>
+</html>

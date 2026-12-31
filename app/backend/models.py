@@ -22,6 +22,11 @@ class NewsCard(BaseModel):
     source: str
     published_at: AwareDatetime
     summary: str
+    review_state: str | None = None
+    local_draft: bool = False
+    reading_minutes: int | None = None
+    full_text: str | None = None
+    full_footnotes: list[Footnote] = Field(default_factory=list)
     footnotes: list[Footnote] = Field(default_factory=list)
     is_feed_excerpt: bool = False
     edit_text: str | None = None

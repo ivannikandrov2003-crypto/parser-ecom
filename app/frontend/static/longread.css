@@ -1,0 +1,19 @@
+.reading { max-width: 44rem; overflow-wrap: anywhere; }
+.reading a { text-underline-offset: .18em; text-decoration-thickness: 1px; }
+.reading-nav, .byline, #sources ol { color: var(--muted); font-size: 1.05rem; }
+.reading-nav { display: flex; justify-content: space-between; padding: 1.35rem 0; }
+.reading-nav a { text-decoration: none; }
+.reading-nav a:hover { text-decoration: underline; }
+.reading-header { padding: clamp(1.5rem,5vw,3rem) 0 2rem; border-bottom: 3px double var(--ink); }
+.byline b { text-transform: uppercase; letter-spacing: .12em; font-size: .9rem; color: var(--ink); }
+.reading h1 { margin: 1rem 0 1.4rem; font-size: clamp(2rem,4vw,2.85rem); line-height: 1.13; letter-spacing: -.025em; }
+.reading h2 { font-size: clamp(1.55rem,3.8vw,2rem); margin: 2rem 0 .85rem; line-height: 1.18; }
+.reading section p { font-size: clamp(1.16rem,2.6vw,1.32rem); line-height: 1.6; margin: 0 0 1rem; }
+.reading sup { line-height: 0; font-size: .72em; }
+.reading sup a { text-decoration: none; }
+#sources { margin: 2rem 0 1.5rem; border-top: 1px solid var(--line); }
+#sources h2 { font-size: 1.4rem; margin-top: 1.35rem; }
+#sources ol { padding-left: 1.4rem; line-height: 1.8; }
+#sources li:target { background: var(--tint); }
+.reading .news-card__actions { padding-bottom: 1.35rem; border-bottom: 3px double var(--ink); }
+.reading [data-share] { margin-left: auto; }

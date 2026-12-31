@@ -5,9 +5,10 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Популярность новостей · Админ-панель</title>
     <link rel="stylesheet" href="/static/feed.css">
-    <link rel="stylesheet" href="/static/admin.css">
+    <link rel="stylesheet" href="/static/admin.css?v=3">
+    <script defer src="/static/feed.js"></script>
 </head>
-<body>
+<body class="reader admin">
     {% include "admin/header.html" %}
     <main class="layout admin-main">
         <h2 class="feed-heading">Популярность новостей</h2>
@@ -38,10 +39,10 @@
                         <div>
                             {% if row.kind == "news" %}
                             <a href="{{ url_for('admin:editorial_feed').path }}?news_id={{ row.id }}">{{ row.title }}</a>
-                            <p>{{ row.source_name }} · 👍 {{ row.likes }} · 👎 {{ row.dislikes }}</p>
+                            <p>{{ row.source_name }} · Лайки {{ row.likes }} · Дизлайки {{ row.dislikes }}</p>
                             {% else %}
                             <strong>{{ row.source_name }}</strong>
-                            <p>Публикаций — {{ row.articles }} · 👍 {{ row.likes }} · 👎 {{ row.dislikes }}</p>
+                            <p>Публикаций — {{ row.articles }} · Лайки {{ row.likes }} · Дизлайки {{ row.dislikes }}</p>
                             {% endif %}
                         </div>
                         <strong>{{ row[metric] }}</strong>

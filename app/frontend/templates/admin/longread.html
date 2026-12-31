@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="ru">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="robots" content="noindex,nofollow">
+    <title>Лонгрид №{{ news.id }} · Маржа медиа</title>
+    <link rel="stylesheet" href="/static/feed.css">
+    <link rel="stylesheet" href="/static/admin.css?v=3">
+    <script defer src="/static/admin-longread.js"></script>
+    <script defer src="/static/feed.js"></script>
+</head>
+<body class="reader admin">
+{% include "admin/header.html" %}
+<main class="layout longread-editor">
+    <a href="/admin/feed/?news_id={{ news.id }}">← К новости</a>
+    <h2>Лонгрид №{{ news.id }}</h2>
+    {% if latest_id %}<a class="latest-copy" href="?version={{ latest_id }}">Открыть последний сгенерированный текст →</a>{% endif %}
+    <p>{{ news.text }} — <a href="{{ news.source }}" target="_blank" rel="noopener noreferrer">{{ news.source_name }}</a></p>
+    {% set busy = job.state in ('queued','running') %}
+    <form class="post-form" data-longread data-version="{{ news.edit_version }}" data-revision="{{ job.revision }}">
+        {% if selected %}<input type="hidden" name="from_version" value="{{ selected.id }}">
+        <p class="status">Редактируете копию. Сохранение заменит текущий черновик, оригинал останется в истории.</p>
+        {% endif %}
+        <div class="editor-tools">
+            {% if busy %}<span class="status" data-busy>{{ 'В очереди' if job.state == 'queued' else 'Идёт генерация и проверка' }} · попыток {{ job.attempts }} из 3</span><button type="button" class="button button--secondary" data-action="cancel">Отменить генерацию</button>
+            {% elif enabled %}<button type="button" class="button button--secondary" data-action="generate">{{ 'Сгенерировать заново' if article else 'Сгенерировать лонгрид' }}</button>{% endif %}
+            {% if versions.published %}
+            <a href="/news/{{ news.id }}/longread" target="_blank">Открыть публикацию ↗</a>
+            <button type="button" class="button button--secondary" data-action="unpublish">Снять с публикации</button>
+            {% endif %}
+        </div>
+        {% if job.last_error %}<p class="status" data-state="warning">{{ 'Не удалось подготовить черновик. Можно повторить генерацию или отредактировать текст.' if 'сравнении версий' in job.last_error or 'отчёте проверки' in job.last_error else job.last_error }}</p>{% endif %}
+        {% if article and article.news_edit_version != news.edit_version %}<p class="status">Исходная новость изменилась. Сверьте факты и сохраните актуальный черновик.</p>{% endif %}
+        <h3>{{ 'Черновик' if versions.draft else 'Новая редакция' }}</h3>
+        {% if article %}<p>{{ article.model_used }} · {{ article.generated_at.strftime('%d.%m.%Y %H:%M') }} UTC</p>{% endif %}
+        <label>Заголовок · 1–3 предложения<textarea name="ecom_title" rows="3" maxlength="600" {% if busy %}readonly{% endif %}>{{ article.ecom_title if article else news.text }}</textarea></label>
+        <label>Текст · <span data-size></span> знаков из 7 000
+            <textarea name="body" rows="18" maxlength="7000" placeholder="## Первый подзаголовок&#10;&#10;Текст раздела со ссылкой [S1]." {% if busy %}readonly{% endif %}>{{ article.body if article else '' }}</textarea>
+        </label>
+        <p>От 400 до 7 000 знаков. Начните каждый из 2–6 разделов с «## » и подзаголовка. Укажите источник [S1] в тексте.</p>
+        <h3>Источники для сверки</h3>
+        {% if article %}
+        {% for s in article.sources %}
+        <details><summary>[{{ s.id }}] {{ s.name }} · {{ s.date[:10] }}</summary>
+            <a href="{{ s.url }}" target="_blank" rel="noopener noreferrer">{{ s.title }} ↗</a>
+            <p>{{ s.excerpt }}</p></details>
+        {% endfor %}
+        {% else %}<a href="{{ news.source }}" target="_blank" rel="noopener noreferrer">[S1] {{ news.header }}</a>{% endif %}
+        <div class="editor-tools">
+            {% if not busy %}<button type="button" class="button button--secondary" data-action="save">Сохранить черновик</button>{% endif %}
+            {% if versions.draft and not selected %}
+            <a href="/admin/news/{{ news.id }}/longread/preview" target="_blank">Предпросмотр ↗</a>
+            {% if not busy %}<label><input type="checkbox" name="reviewed" value="true"> Я сверил факты, числа и выводы с источниками</label>
+            <button type="button" class="button button--refresh" data-action="publish">Опубликовать</button>{% endif %}
+            {% endif %}
+        </div>
+        <p role="status" aria-live="polite"></p>
+    </form>
+</main>
+</body>
+</html>

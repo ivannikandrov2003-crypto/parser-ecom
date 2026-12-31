@@ -13,19 +13,40 @@ from pydantic import BaseModel, Field, StringConstraints
 from config import ADMIN_PASSWORD, ADMIN_USERNAME, HTML_SOURCES, SOURCES, TELEGRAM_INPUT_CHANNELS
 
 from ..database import connect_async
+from .longread_admin import router as longread_admin
 from .models import MOSCOW, NEWS_TEXT_MAX_LENGTH, NEWS_TITLE_MAX_LENGTH
-from .routes import NEWS_NOT_FOUND, QUEUE_STATS, FeedBeforeTime, FeedBeforeUrl, queue_collection, render_feed
+from .routes import (
+    NEWS_NOT_FOUND,
+    QUEUE_STATS,
+    FeedBeforeTime,
+    FeedBeforeUrl,
+    news_select,
+    queue_collection,
+    render_feed,
+)
 
 security = HTTPBasic(realm="parser-ecom")
 
 
 class PostEdit(BaseModel):
-    title: Annotated[str, StringConstraints(
-        strip_whitespace=True, min_length=1, max_length=NEWS_TITLE_MAX_LENGTH, pattern=r"^[^\x00]+$",
-    )]
-    text: Annotated[str, StringConstraints(
-        strip_whitespace=True, min_length=1, max_length=NEWS_TEXT_MAX_LENGTH, pattern=r"^[^\x00]+$",
-    )]
+    title: Annotated[
+        str,
+        StringConstraints(
+            strip_whitespace=True,
+            min_length=1,
+            max_length=NEWS_TITLE_MAX_LENGTH,
+            pattern=r"^[^\x00]+$",
+        ),
+    ]
+    text: Annotated[
+        str,
+        StringConstraints(
+            strip_whitespace=True,
+            min_length=1,
+            max_length=NEWS_TEXT_MAX_LENGTH,
+            pattern=r"^[^\x00]+$",
+        ),
+    ]
     version: Annotated[int, Field(ge=0, lt=2**63)]
 
 
@@ -48,6 +69,14 @@ admin_app = FastAPI(
     redoc_url=None,
     openapi_url=None,
 )
+
+
+def check_editor_origin(request: Request):
+    if request.method == "POST":
+        require_same_origin(request)
+
+
+admin_app.include_router(longread_admin, dependencies=[Depends(check_editor_origin)])
 templates = Jinja2Templates(directory=Path(__file__).resolve().parents[1] / "frontend" / "templates")
 
 
@@ -65,12 +94,7 @@ async def dashboard(request: Request):
                 ) feed WHERE job.id = 1"""
         )
         stats = await cursor.fetchone()
-        cursor = await db.execute(
-            """SELECT n.id, COALESCE(n.editor_title, r.header) AS header, r.source, r.source_name, r.published_at,
-                      n.likes, n.dislikes
-               FROM news n JOIN raw_news r ON r.id = n.raw_news_id
-               WHERE r.checked ORDER BY r.published_at DESC, r.source ASC LIMIT 10"""
-        )
+        cursor = await db.execute(news_select(editable=True) + " ORDER BY r.published_at DESC, r.source ASC LIMIT 10")
         recent_news = await cursor.fetchall()
 
     return templates.TemplateResponse(
@@ -83,8 +107,11 @@ async def dashboard(request: Request):
             "stats": stats,
             "recent_news": recent_news,
             "state_labels": {
-                "idle": "Ожидание", "queued": "В очереди", "running": "Идёт сбор",
-                "done": "Завершён", "failed": "Ошибка сбора",
+                "idle": "Ожидание",
+                "queued": "В очереди",
+                "running": "Идёт сбор",
+                "done": "Завершён",
+                "failed": "Ошибка сбора",
             },
         },
         headers={"Cache-Control": "no-store"},
@@ -93,7 +120,9 @@ async def dashboard(request: Request):
 
 @admin_app.get("/feed/", name="editorial_feed", response_class=HTMLResponse)
 async def editorial_feed(
-    request: Request, before_time: FeedBeforeTime = None, before_url: FeedBeforeUrl = None,
+    request: Request,
+    before_time: FeedBeforeTime = None,
+    before_url: FeedBeforeUrl = None,
     news_id: Annotated[int | None, Query(gt=0, lt=2**63)] = None,
 ):
     return await render_feed(request, before_time, before_url, editable=True, news_id=news_id)
@@ -133,8 +162,11 @@ async def start_collection(request: Request):
 
 
 METRICS = {
-    "reactions": "Реакции", "likes": "Лайки", "dislikes": "Дизлайки",
-    "copies": "Копирования", "source_clicks": "Переходы",
+    "reactions": "Реакции",
+    "likes": "Лайки",
+    "dislikes": "Дизлайки",
+    "copies": "Копирования",
+    "source_clicks": "Переходы",
 }
 
 
@@ -169,9 +201,12 @@ async def popularity(
         )
         rows = await cursor.fetchall()
     return templates.TemplateResponse(
-        request=request, name="admin/popularity.html",
+        request=request,
+        name="admin/popularity.html",
         context={
-            "section": "popularity", "metric": metric, "metrics": METRICS,
+            "section": "popularity",
+            "metric": metric,
+            "metrics": METRICS,
             "total": next(row for row in rows if row["kind"] == "total"),
             "articles": [row for row in rows if row["kind"] == "news"],
             "sources": [row for row in rows if row["kind"] == "source"],

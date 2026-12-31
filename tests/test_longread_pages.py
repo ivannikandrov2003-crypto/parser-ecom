@@ -138,6 +138,70 @@ class LifecycleTests(TestCase):
         ):
             asyncio.run(run())
 
+    def test_auto_publish_and_backfill(self):
+        from uuid import uuid4
+        from app.ai.longread_worker import publish_ready
+
+        async def run():
+            async with await connect_async() as db, db.transaction(force_rollback=True):
+                self.assertTrue(db.info.dbname.startswith("test_"))
+
+                async def generate(approved=True, enabled=True, source=SOURCE):
+                    raw = await db.execute(
+                        """INSERT INTO raw_news(header,text,source,source_name,published_at,checked,is_ecom)
+                        VALUES (%s,%s,%s,'Источник',now(),true,true) RETURNING id""",
+                        (TITLE, BODY, "https://example.org/" + str(uuid4())),
+                    )
+                    news = await db.execute(
+                        "INSERT INTO news(raw_news_id,text) VALUES (%s,%s) RETURNING id",
+                        ((await raw.fetchone())["id"], TITLE),
+                    )
+                    nid = (await news.fetchone())["id"]
+                    result = (Article.model_validate_json(response()), [source], {"checks": [{"approved": approved}]})
+                    with (
+                        patch("app.ai.longread_worker.compose", return_value=result),
+                        patch("app.ai.longread_worker.LONGREAD_AUTO_PUBLISH", enabled),
+                    ):
+                        self.assertTrue(await process(db, Mock()))
+                    return nid
+
+                async def status(nid):
+                    row = await db.execute(
+                        "SELECT status,published_at IS NOT NULL AS dated FROM longread_versions WHERE news_id=%s",
+                        (nid,),
+                    )
+                    item = await row.fetchone()
+                    self.assertEqual(item["dated"], item["status"] == "published")
+                    return item["status"]
+
+                fresh = await generate()
+                self.assertEqual(await status(fresh), "published")
+                old = await generate(enabled=False)
+                self.assertEqual(await status(old), "draft")
+                stale = await generate(enabled=False)
+                await db.execute("UPDATE news SET edit_version=edit_version+1 WHERE id=%s", (stale,))
+                rejected = await generate(approved=False)
+                invalid = await generate(source=dict(SOURCE, url="javascript:alert(1)"))
+                await db.execute(
+                    "UPDATE longread_versions SET status='draft',published_at=NULL WHERE news_id=%s", (fresh,)
+                )
+                await db.execute("UPDATE longreads SET revision=revision+1 WHERE news_id=%s", (fresh,))
+                await publish_ready(db)
+                await publish_ready(db)
+                self.assertEqual(await status(old), "published")
+                self.assertEqual(await status(rejected), "archived")
+                for nid in (fresh, stale, invalid):
+                    self.assertEqual(await status(nid), "draft")
+
+        with (
+            patch.dict(os.environ, DATABASE_URL=os.environ["LONGREAD_TEST_DATABASE_URL"]),
+            patch("app.ai.longread_worker.LONGREAD_AUTO_GENERATE", True),
+            patch("app.ai.longread_worker.LONGREAD_AUTO_PUBLISH", True),
+            patch("app.ai.longread_worker.LONGREAD_AUTO_FROM", "1970-01-01"),
+            patch("app.ai.longread_worker.LONGREAD_DAILY_LIMIT", 100),
+        ):
+            asyncio.run(run())
+
     def test_editor_and_delivery(self):
         from app.backend.admin import admin_app
         from fastapi import FastAPI

@@ -9,12 +9,13 @@ from uuid import uuid4
 from elasticsearch import AsyncElasticsearch
 from psycopg import Error
 from psycopg.types.json import Jsonb
-from pydantic import ValidationError
+from pydantic import AnyHttpUrl, ValidationError
 
 from config import (
     ES_URL,
     LONGREAD_AUTO_GENERATE,
     LONGREAD_AUTO_FROM,
+    LONGREAD_AUTO_PUBLISH,
     LONGREAD_DAILY_LIMIT,
     LONGREAD_ENABLED,
     LONGREAD_TOKEN_LIMIT,
@@ -22,6 +23,7 @@ from config import (
 )
 from app.database import connect_async, try_lock_async
 from .gigachat_client import GigaChatClient, GigaChatError, GigaChatResponseError
+from .longread_schema import Article, obscene, sections
 from .longread_v2 import MODEL, VERSION, compose
 
 LOGGER = logging.getLogger(__name__)
@@ -66,6 +68,49 @@ async def claim(db):
                 ON CONFLICT(day) DO UPDATE SET runs=longread_quota.runs+1""")
             await db.execute("DELETE FROM longread_quota WHERE day < current_date-30")
         return story
+
+
+async def publish_ready(db, news_id=None):
+    """Only the first automatic draft is eligible. Every editor action increments revision."""
+    if not LONGREAD_AUTO_PUBLISH:
+        return
+    async with db.transaction():
+        rows = await db.execute(
+            """
+            SELECT v.id,v.news_id,v.ecom_title,v.body,v.sources
+            FROM longreads l JOIN longread_versions v ON v.news_id=l.news_id
+            JOIN news n ON n.id=l.news_id JOIN raw_news r ON r.id=n.raw_news_id
+            WHERE (%s::bigint IS NULL OR l.news_id=%s)
+              AND l.state='done' AND l.revision=1 AND r.checked
+              AND r.published_at >= (%s::date::timestamp AT TIME ZONE 'Europe/Moscow')
+              AND v.status='draft' AND v.news_edit_version=n.edit_version
+              AND v.model_used NOT IN ('editor','Редактор') AND v.prompt_version <> 'manual'
+              AND v.review->'checks'->-1->'approved'='true'::jsonb
+              AND NOT EXISTS (SELECT FROM longread_versions p WHERE p.news_id=l.news_id AND p.status='published')
+            FOR UPDATE OF n,l,v
+            """,
+            (news_id, news_id, LONGREAD_AUTO_FROM),
+        )
+        for row in await rows.fetchall():
+            try:
+                article = Article(
+                    ecom_title=row["ecom_title"],
+                    body=row["body"],
+                    subheadings=[h for h, _ in sections(row["body"])],
+                )
+                article.references(row["sources"])
+                for source in row["sources"]:
+                    AnyHttpUrl(source["url"])
+                    if obscene(source["name"]):
+                        raise ValueError("Проверьте название источника")
+            except KeyError, TypeError, ValueError:
+                LOGGER.warning("Проверьте черновик лонгрида %s перед публикацией", row["id"])
+                continue
+            await db.execute(
+                "UPDATE longread_versions SET status='published',published_at=now(),updated_at=now() WHERE id=%s",
+                (row["id"],),
+            )
+            await db.execute("UPDATE longreads SET revision=revision+1 WHERE news_id=%s", (row["news_id"],))
 
 
 async def process(db, client, elastic=None):
@@ -125,6 +170,8 @@ async def process(db, client, elastic=None):
                     *key,
                 ),
             )
+            if activate and story["revision"] == 0:
+                await publish_ready(db, story["news_id"])
         return True
     except ValidationError as exc:
         error = "Проверьте JSON, длину, лексику и разделы. " + exc.errors()[0]["msg"][:160]
@@ -153,6 +200,7 @@ async def run():
             if LONGREAD_ENABLED:
                 async with await connect_async() as db, try_lock_async(db, 51005) as locked:
                     if locked:
+                        await publish_ready(db)
                         async with AsyncElasticsearch(ES_URL, request_timeout=2, max_retries=0) as elastic:
                             with closing(GigaChatClient()) as client:
                                 while True:

@@ -285,10 +285,11 @@ NEWS_AUTHOR_STYLE = os.getenv("NEWS_AUTHOR_STYLE", "off")
 # Длинные статьи не участвуют в очередях Telegram и email.
 LONGREAD_ENABLED = os.getenv("LONGREAD_ENABLED", "true").lower() == "true"
 LONGREAD_AUTO_GENERATE = os.getenv("LONGREAD_AUTO_GENERATE", "true").lower() == "true"
-LONGREAD_DAILY_LIMIT = max(0, int(os.getenv("LONGREAD_DAILY_LIMIT", "30")))
+LONGREAD_AUTO_PUBLISH = os.getenv("LONGREAD_AUTO_PUBLISH", "true").lower() == "true"
+LONGREAD_DAILY_LIMIT = max(0, int(os.getenv("LONGREAD_DAILY_LIMIT", "100")))
 LONGREAD_TOP_K = max(0, min(5, int(os.getenv("LONGREAD_RESEARCH_TOP_K", "5"))))
 LONGREAD_TOKEN_LIMIT = int(os.getenv("LONGREAD_MAX_TOKENS_PER_JOB", "30000"))
 SITE_URL = os.getenv("SITE_URL", "").rstrip("/")
 
-LONGREAD_AUTO_FROM = os.getenv("LONGREAD_AUTO_FROM", "2026-12-30")
+LONGREAD_AUTO_FROM = os.getenv("LONGREAD_AUTO_FROM", "1970-01-01")
 LONGREAD_LOCAL_REVIEW = os.getenv("LONGREAD_LOCAL_REVIEW", "false").lower() == "true"

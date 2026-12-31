@@ -38,7 +38,7 @@
         <label>Текст · <span data-size></span> знаков из 7 000
             <textarea name="body" rows="18" maxlength="7000" placeholder="## Первый подзаголовок&#10;&#10;Текст раздела со ссылкой [S1]." {% if busy %}readonly{% endif %}>{{ article.body if article else '' }}</textarea>
         </label>
-        <p>От 400 до 7 000 знаков. Начните каждый из 2–6 разделов с «## » и подзаголовка. Укажите источник [S1] в тексте.</p>
+        <p>От 250 до 7 000 знаков. Начните каждый из 2–6 разделов с «## » и подзаголовка. Укажите источник [S1] в тексте.</p>
         <h3>Источники для сверки</h3>
         {% if article %}
         {% for s in article.sources %}

@@ -3,11 +3,11 @@
 .admin a { text-underline-offset: .18em; }
 .public-link { font-size: 1rem; text-decoration: none; }
 .public-link:hover, .admin-nav a:hover { text-decoration: underline; }
-.admin-nav { display: flex; gap: clamp(1rem, 4vw, 2.25rem); border-top: 1px solid var(--line); }
+.admin-nav { display: flex; justify-content: center; gap: clamp(.85rem, 5vw, 3.5rem); border-top: 1px solid var(--line); }
 .admin-nav a {
     padding: .8rem 0 .65rem;
     color: var(--muted);
-    font-size: 1.1rem;
+    font-size: clamp(1.05rem, 5.2vw, 1.5rem);
     text-decoration: none;
     border-bottom: 3px solid transparent;
 }
@@ -114,7 +114,6 @@
     .admin-stats div:nth-child(odd), .metrics a:nth-child(odd) { border: 0; padding-left: 0; }
     .admin-stats div:nth-child(even), .metrics a:nth-child(even) { padding-right: 0; }
     .admin-items li { align-items: start; flex-direction: column; }
-    .admin-nav a { font-size: 1rem; }
     .admin-main, .longread-editor { padding-top: 1.35rem; }
     .admin .header-tools { flex-shrink: 0; }
     .public-link span { display: none; }
@@ -125,11 +124,23 @@
     .admin .reactions .reaction { padding-inline: .5rem; }
     .admin .layout { width: calc(100% - 2rem); }
     .admin .news-card__actions { gap: .5rem; }
-    .admin-nav { justify-content: space-between; gap: .35rem; }
+    .admin-nav { gap: 4vw; }
     .admin .button { padding-inline: .65rem; }
 }
 
-.recent-actions { display: flex; flex: none; gap: .6rem; }
+.recent-actions { display: flex; align-items: center; flex: none; gap: 1.25rem; }
+.admin .read-analysis { margin: 0; white-space: nowrap; gap: .65rem; }
+.admin .read-analysis a { text-underline-offset: .22em; }
+.admin .news-card__actions .read-analysis { margin-right: .65rem; }
+@media (max-width: 46rem) {
+    .admin .read-analysis { flex-direction: column; gap: .15rem; }
+    .admin .read-analysis span { font-size: .82rem; }
+}
+@media (max-width: 27rem) {
+    .admin .news-card__actions .read-analysis { margin-right: 0; }
+    .admin .read-analysis span { font-size: .76rem; }
+    .recent-actions { gap: .7rem; }
+}
 .recent-actions .button, .admin .news-card__actions .button { white-space: nowrap; }
 .admin .news-card__actions .reaction { min-height: 2.5rem; }
 .admin .compact-action svg { display: none; }

@@ -59,7 +59,7 @@
                         · Лайки {{ news.likes }} · Дизлайки {{ news.dislikes }}</p>
                     </div>
                     <div class="recent-actions">
-                        {% with item=news %}{% include "admin/read_more.html" %}{% endwith %}
+                        {% with item=news, editable=true %}{% include "read_analysis.html" %}{% endwith %}
                         <a class="button button--secondary" href="{{ url_for('admin:editorial_feed').path }}?news_id={{ news.id }}">Редактировать</a>
                     </div>
                 </li>

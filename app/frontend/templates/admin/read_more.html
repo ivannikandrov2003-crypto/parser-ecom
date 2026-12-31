@@ -1,5 +1,0 @@
-{% if item.reading_status %}
-<a class="button button--secondary read-more"
-   href="{{ url_for('admin:preview_longread' if item.reading_status == 'draft' else 'longread', news_id=item.id).path }}"
-   title="{{ 'Открыть черновик' if item.reading_status == 'draft' else 'Открыть публикацию' }}">Читать далее</a>
-{% endif %}

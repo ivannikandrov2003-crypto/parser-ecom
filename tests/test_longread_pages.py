@@ -218,7 +218,8 @@ class LifecycleTests(TestCase):
             for page in lists:
                 html = client.get(page).text
                 self.assertIn(f'href="{path}/preview"', html)
-                self.assertIn("Читать далее", html)
+                self.assertIn("Читать разбор →", html)
+                self.assertIn("мин чтения · Черновик", html)
             self.assertNotIn(public, client.get("/sitemap.xml").text)
             self.assertIn("noindex", client.get(path + "/preview").headers["X-Robots-Tag"])
             self.assertEqual(change("publish", 2, BODY + " хуй").status_code, 422)

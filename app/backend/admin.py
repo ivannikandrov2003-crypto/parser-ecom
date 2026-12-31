@@ -16,11 +16,11 @@ from ..database import connect_async
 from .longread_admin import router as longread_admin
 from .models import MOSCOW, NEWS_TEXT_MAX_LENGTH, NEWS_TITLE_MAX_LENGTH
 from .routes import (
-    ADMIN_READING_STATUS,
     NEWS_NOT_FOUND,
     QUEUE_STATS,
     FeedBeforeTime,
     FeedBeforeUrl,
+    news_select,
     queue_collection,
     render_feed,
 )
@@ -94,12 +94,7 @@ async def dashboard(request: Request):
                 ) feed WHERE job.id = 1"""
         )
         stats = await cursor.fetchone()
-        cursor = await db.execute(
-            f"""SELECT n.id, COALESCE(n.editor_title, r.header) AS header, r.source, r.source_name, r.published_at,
-                      n.likes, n.dislikes, {ADMIN_READING_STATUS} AS reading_status
-               FROM news n JOIN raw_news r ON r.id = n.raw_news_id
-               WHERE r.checked ORDER BY r.published_at DESC, r.source ASC LIMIT 10"""
-        )
+        cursor = await db.execute(news_select(editable=True) + " ORDER BY r.published_at DESC, r.source ASC LIMIT 10")
         recent_news = await cursor.fetchall()
 
     return templates.TemplateResponse(

@@ -37,21 +37,19 @@ FeedBeforeTime = Annotated[int | None, Query(ge=-(2**63), le=2**63 - 1)]
 FeedBeforeUrl = Annotated[str | None, Query(min_length=1, max_length=8191)]
 
 
-ADMIN_READING_STATUS = """(SELECT lr.status FROM longread_versions lr
-    WHERE lr.news_id=n.id AND lr.status IN ('published','draft')
-    ORDER BY (lr.status='published') DESC LIMIT 1)"""
-
-
 def news_select(review=False, *, editable=False):
     version = "v.status='published'"
-    if review:
+    if editable:
+        version = """(v.status='published' OR (v.status='draft' AND NOT EXISTS
+                  (SELECT FROM longread_versions pub WHERE pub.news_id=n.id AND pub.status='published')))"""
+    elif review:
         version = """(v.status='published' OR
                     (v.status='draft' AND r.published_at >= (%s::date::timestamp AT TIME ZONE 'Europe/Moscow')
                      AND NOT EXISTS(SELECT FROM longread_versions pub WHERE pub.news_id=n.id AND pub.status='published')))"""
     job = "LEFT JOIN longreads j ON j.news_id=n.id" if review else ""
     state = "j.state" if review else "NULL"
     return f"""
-    SELECT {ADMIN_READING_STATUS if editable else "NULL"} AS reading_status, {state} AS review_state,n.id, COALESCE(n.editor_title, r.header) AS header, r.source, r.source_name,
+    SELECT {state} AS review_state,n.id, COALESCE(n.editor_title, r.header) AS header, r.source, r.source_name,
            ceil(array_length(regexp_split_to_array(v.body, E'\\\\s+'),1) / 200.0)::int AS reading_minutes, v.status='draft' AS local_draft,
            r.published_at, n.text, n.full_text, n.full_style, n.edit_version, n.likes, n.dislikes, r.is_feed_excerpt, r.source_footnotes
     FROM news n JOIN raw_news r ON r.id = n.raw_news_id
@@ -211,7 +209,6 @@ async def render_feed(
                 review_state=row.get("review_state"),
                 local_draft=row.get("local_draft") or False,
                 reading_minutes=row.get("reading_minutes"),
-                reading_status=row.get("reading_status"),
                 is_feed_excerpt=row["is_feed_excerpt"],
                 full_text=rendered["full_text"],
                 full_footnotes=rendered["full_footnotes"],
